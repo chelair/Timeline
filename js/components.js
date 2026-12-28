@@ -8,7 +8,6 @@ const pages = {
   test: ['测试验证', 'flask'],
   doc: ['交付件', 'file'],
   issue: ['问题单', 'ticket'],
-  settings: ['项目设置', 'settings'],
 };
 const lanes = {
   material: pages.material,
@@ -66,10 +65,20 @@ const esc = (value) =>
 const join = (items, fn) => items.map(fn).join('');
 const md = (day) => (day ? day.slice(5).replace('-', '/') : '—');
 const roleLabel = (role) => data.roles[role][0];
-const person = (role) => data.roles[role][1] || '待分配';
+const person = (role) =>
+  [data.roles[role][1] || '待分配', ...data.roles[role].slice(2, 4)].filter(Boolean).join('、');
 const ownerName = (role) => roleLabel(role) + ' · ' + person(role);
+const requirement = (x) => x.required === '条件必选' ? '条件必选 · ' + (x.applicability || '待确认') : x.required || '必选';
+function docTags(x) {
+  const tags = [];
+  if (x.key ?? x.tag === '关键') tags.push('关键');
+  if (x.safety ?? x.tag === '安全') tags.push('安全');
+  return tags.length ? tags : ['常规'];
+}
+const sourceActivities = (id) => data.activities.filter((a) => a.outputs?.includes(id));
+const pointNames = (x) => ProjectPlan.points(x).join('、');
 const domainName = (type, x) =>
-  x.domain || (type === 'activity' ? lanes[x.lane][0] : pages[type]?.[0] || '项目管理');
+  x.domain || data.roles[x.role]?.[4] || (type === 'activity' ? lanes[x.lane][0] : pages[type]?.[0] || '项目管理');
 const responsibility = (row) => domainName(row.type, row.item) + ' · ' + ownerName(row.role);
 const labels = (entries) => Object.fromEntries(Object.entries(entries).map(([key, x]) => [key, x[0]]));
 const gateLabels = () => data.gates.map((g) => g.id);
@@ -120,7 +129,7 @@ function shell(content) {
     <a class="brand" href="#overview"><img src="assets/mark.svg" alt=""><span>PACK 开发台</span></a>
     <nav><small>工作空间</small>${join(['overview', 'timeline', 'alerts', 'plan'], navItem)}
       <small>开发管理</small>${join(Engine.types, navItem)}</nav>
-    <div class="sidebar-bottom">${navItem('settings')}
+    <div class="sidebar-bottom">
       <div class="save-state" title="${Workspace.hint}">${icon('drive', 17)}<span>${Workspace.sqlite ? '本机数据库 · v' + revision : '本机浏览器存储'}</span>${dot(0)}</div>
     </div>
   </aside>
@@ -136,7 +145,7 @@ function shell(content) {
       ${button('go/alerts', icon('bell', 21) + (model.open.length ? '<i></i>' : '') + '<span class="sr">查看预警</span>', 'icon-btn bell')}
       <button class="role-box" data-action="assignments" title="当前为 PACK 整机经理视角，查看角色分工">
         <span class="avatar">${esc((data.roles.pack[1] || 'P').slice(0, 1))}</span>
-        <span class="role-info"><b>${esc(person('pack'))}</b><small>PACK 整机经理</small></span>
+        <span class="role-info"><b>${esc(data.roles.pack[1] || '待分配')}</b><small>PACK 整机经理</small></span>
         ${icon('right', 15)}
       </button>
     </header>

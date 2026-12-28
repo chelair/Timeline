@@ -69,10 +69,9 @@ const Workflow = (() => {
     const enough = x.phase === 'SIT' && x.samples > 0 && source?.qualified >= x.samples;
     const sample = sampleStatus(x, source, enough);
     const completed = x.passed === x.total && !x.failed;
-    const normalDate =
-      completed && x.completedOn ? Calendar.shift(x.completedOn, project.rules.reportDays ?? 7) : '';
-    const target = x.reportPlan || normalDate;
-    const reportDue = target && target > gate.plan ? gate.plan : target;
+    const reportDue =
+      x.reportPlan ||
+      (completed && x.completedOn && x.reportDays != null ? Calendar.shift(x.completedOn, x.reportDays) : '');
     const filed = x.filedOn && x.filedOn <= today && x.filedOn < (gate.actual || gate.plan);
     const candidate =
       x.riskClass === '长周期' &&
@@ -96,10 +95,11 @@ const Workflow = (() => {
     const unfiled = tests.filter((r) => r.item.riskClass === '长周期' && !r.flow.completed && !r.flow.candidate);
     const work = gate.entries.flatMap((r) => (r.children?.length ? r.children : [r]));
     const pending = work.filter((r) => !r.done && !exceptions.includes(r) && !stop.includes(r));
-    const riskOnly = !!exceptions.length && !stop.length && !pending.length;
+    const riskOnly = !!exceptions.length && !stop.length && !pending.length && !gate.conditions.length;
     let label = '就绪待评审';
     if (gate.actual) label = '已过点';
     else if (stop.length) label = '禁止报备过点';
+    else if (gate.conditions.length) label = '条件项待确认';
     else if (!work.length) label = '待配置';
     else if (pending.length) label = '待就绪';
     else if (riskOnly) label = 'GO WITH RISK 待决策';
@@ -128,5 +128,8 @@ const Workflow = (() => {
       return false;
     return !dep.done;
   }
-  return { routes, severe, retest, accepted, order, test, review, waitsFor };
+  const certification = (x) => /FAI|MRR/.test(x.cert);
+  const weight = (x) => ({ 致命: 10, 严重: 3, 一般: 1, 提示: 0.1 })[x.severity];
+  const di = (rows) => rows.reduce((n, r) => n + Math.round(weight(r.item) * 10), 0) / 10;
+  return { certification, weight, di, routes, severe, retest, accepted, order, test, review, waitsFor };
 })();

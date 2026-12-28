@@ -26,7 +26,7 @@ async function projectList() {
       ${icon('folder', 20)}<span><b>${esc(p.name)}</b><small>${p.demo ? '示例项目' : '自建项目'} · ${p.count} 个活动 · ${esc(p.id.slice(0, 8))}</small></span>
       ${p.id === data.network.projectId ? badge('当前', 'blue') : icon('right', 16)}</button>`
     )}
-    <p class="hint">${Workspace.hint} 换电脑前可在项目设置中逐个导出备份。</p>`
+    <p class="hint">${Workspace.hint} 换电脑前可在项目配置的 TR 过点计划中逐个导出备份。</p>`
   );
   for (const b of drawer.querySelectorAll('[data-project]'))
     b.onclick = async () => {
@@ -47,7 +47,7 @@ async function projectAction(action, id) {
       return showDrawer(
         '版本历史',
         `<div class="info-box"><b>${esc(data.project.name)}</b>
-        <p>本机保留最近 30 次保存。下载所需版本后，可在项目设置中导入该备份。还原会新增一个版本。</p></div>
+        <p>本机保留最近 30 次保存。下载所需版本后，可在项目配置的 TR 过点计划中导入该备份。还原会新增一个版本。</p></div>
         ${join(
           versions,
           (v) => `<div class="baseline-row">
@@ -70,8 +70,8 @@ async function projectAction(action, id) {
         <label class="project-template"><input name="template" type="radio" value="scaffold" checked>
           <span><b>示例框架</b><small>按启动日平移示例排期，保留活动和依赖。人员、实绩、测试、试制和交付件明细留空。</small></span></label>
         <label class="project-template"><input name="template" type="radio" value="empty">
-          <span><b>空白项目</b><small>只预置角色、TR 里程碑和默认阈值。可以从指导书建立活动和初始连线。</small></span></label>
-        <p class="hint">新项目单独保存。预置排期与阈值均可修改。</p>`,
+          <span><b>空白项目</b><small>只预置角色、TR 里程碑和DI 目标。可以从指导书建立活动和初始连线。</small></span></label>
+        <p class="hint">新项目单独保存。预置排期与 DI 目标均可修改。</p>`,
         'project-new',
         '创建并打开'
       );
@@ -83,16 +83,18 @@ async function projectAction(action, id) {
       render();
       return;
     case 'project-tab':
-      ui.filters = { section: id };
-      render();
+      if (document.querySelector('#settings[data-editing]') && !confirm('尚有未保存的项目配置，确认放弃并切换？'))
+        return;
+      go('plan', { section: id });
       return;
     case 'project-role': {
-      const [label, personName] = data.roles[id] || ['', ''];
+      const [label, personName, second, third, domain] = data.roles[id] || ['', ''];
       return showDrawer(
         id ? '编辑角色' : '新增角色',
         `
-        ${field('label', '角色名称', label)}
-        ${field('person', '责任人（可留空）', personName, 'text', 'placeholder="待分配"', false)}
+        ${field('domain', '责任领域', domain, 'text', '', false)}${field('label', '责任角色', label)}
+        ${field('person', '第一责任人（可留空）', personName, 'text', 'placeholder="待分配"', false)}
+        ${field('second', '第二责任人', second, 'text', '', false)}${field('third', '第三责任人', third, 'text', '', false)}
         ${id ? `<p class="hint">角色 ID · ${esc(id)}。修改后关联的活动和交付件会同步显示。</p>` : ''}`,
         'project-role/' + (id || '')
       );
@@ -125,7 +127,7 @@ async function submitProject(form) {
   }
   if (action === 'project-role') {
     if (!v.label) return alert('请填写角色名称。');
-    data.roles[id || crypto.randomUUID()] = [v.label, v.person];
+    data.roles[id || crypto.randomUUID()] = [v.label, v.person, v.second, v.third, v.domain];
     drawer.close();
     save('角色已更新');
   }
@@ -133,22 +135,22 @@ async function submitProject(form) {
 
 function planView() {
   const tabs = {
+    roles: '领域与责任人',
+    gates: 'TR 过点计划',
     activities: '开发活动',
     deliverables: '交付件',
     batches: '试制基线',
     tests: '测试基线',
-    roles: '角色分工',
-    gates: '里程碑',
   };
-  const section = ui.filters.section || 'activities';
+  const section = ui.filters.section || 'roles';
   const plan = ProjectPlan.rows(data);
   const items = plan[section];
   const type = { activities: 'activity', batches: 'batch', tests: 'test', deliverables: 'doc' }[section];
   const add =
     section === 'roles'
-      ? button('project-role', '新增角色')
+      ? button('project-role', '新增分工')
       : section === 'gates'
-        ? button('go/settings', '调整里程碑')
+        ? ''
         : button('new/' + type, icon('plus', 16) + '新增' + entityNames[type]);
   let list;
   if (section === 'roles') {
@@ -157,49 +159,59 @@ function planView() {
       return count ? button('project-' + key + '/' + id, count + ' 项', 'link') : '—';
     };
     list = table(
-      ['角色 / ID', '责任人', '开发活动', '交付件', '试制', '测试', '操作'],
+      ['领域 / 角色', '第一责任人', '第二责任人', '第三责任人', '开发活动', '交付件', '试制', '测试', '操作'],
       items.map(
         (x) =>
           `<tr>${cells([
-            pair(x.label, x.id),
+            pair(x.domain || x.label, x.domain ? x.label : x.id),
             x.person ? esc(x.person) : badge('待分配', 'gray'),
+            esc(x.second || '—'),
+            esc(x.third || '—'),
             ...['activities', 'deliverables', 'batches', 'tests'].map((k) => linked(x.id, k)),
             button('project-role/' + x.id, '编辑', 'link'),
           ])}</tr>`
       )
     );
   } else if (section === 'gates') {
-    list = table(
-      ['里程碑', '计划日期', '实际日期', '评审组织', '准入检查'],
-      model.gates.map(
-        (x) =>
-          `<tr>${cells([esc(x.id + ' · ' + x.name), x.plan, x.actual || '—', esc(x.reviewOrg || '—'), button('gate/' + x.id, reviewBadge(x), 'link')])}</tr>`
-      )
-    );
+    list = settingsView();
   } else {
     const selected = items.filter(
-      (x) => match('gate', x.gate) && match('role', x.role) && match('domain', domainName(type, x))
+      (x) => matchPoint(x) && match('role', x.role) && match('domain', domainName(type, x))
     );
     list = table(
-      ['名称 / ID', '节点与计划', '领域 / 责任人', '前置或来源', '基线与要求', '评审组织', '操作'],
+      ['名称 / ID', '节点与计划', '领域 / 责任人', type === 'activity' ? '前置 / 输出交付件' : '前置或来源', '基线与要求', '评审组织', '操作'],
       selected.map((x) => {
         const deps = x.deps?.map((id) => model.activity(id).name).join('、');
-        const source = x.orderId ? data.batch.find((b) => b.id === x.orderId)?.name : '';
+        const source = type === 'doc' ? sourceActivities(x.id).map((a) => a.name).join('、') :
+          x.orderId ? data.batch.find((b) => b.id === x.orderId)?.name : '';
+        const outputs = x.outputs?.map((id) => model.objects.get('doc:' + id).name).join('、');
+        const participants = x.participants?.map(roleLabel).join('、');
         const baseline =
           type === 'batch'
-            ? x.qty + ' 台 · 直通率 ≥ ' + (x.minYield ?? data.rules.minYield) + '%'
+            ? x.qty + ' 台' + (x.minYield != null && Workflow.certification(data.batch.find(b=>b.id===x.id)) ? ' · FAI/MRR 目标 ≥ ' + x.minYield + '%' : '')
             : type === 'test'
-              ? x.samples + ' 台 · ' + x.total + ' 用例'
+              ? x.samples +
+                ' 台 · ' +
+                x.total +
+                ' 用例' +
+                (x.reportPlan
+                  ? ' · 报告 ' + x.reportPlan
+                  : x.reportDays != null
+                    ? ' · 完成后 ' + x.reportDays + ' 天出报告'
+                    : '')
               : type === 'doc'
-                ? x.required + ' · ' + x.tag
-                : '';
+                ? requirement(x) + ' · ' + docTags(x).join(' · ')
+                : requirement(x);
         return `<tr>${cells([
           pair(x.name, x.id),
-          pair(x.gate, (x.start ? x.start + ' 至 ' : '') + x.due),
-          pair(domainName(type, x), ownerName(x.role)),
-          esc(deps || source || (x.deps ? '无' : '—')),
-          pair([baseline, x.baseline].filter(Boolean).join(' · ') || '—', x.acceptance || ''),
-          esc(x.reviewOrg || '—'),
+          pair(pointNames(x), (x.start ? x.start + ' 至 ' : '') + x.due),
+          pair(domainName(type, x), ownerName(x.role)) + (participants ? '<small>参与 · ' + esc(participants) + '</small>' : ''),
+          esc(deps || (x.deps ? '无前置' : source ? '' : '—')) +
+            (source ? '<small>来源 · ' + esc(source) + '</small>' : '') +
+            (outputs ? '<small>输出 · ' + esc(outputs) + '</small>' : ''),
+          pair([baseline, x.baseline].filter(Boolean).join(' · ') || '—', x.acceptance || '') +
+            (x.targetArchive ? '<small>目标归档 · ' + esc(x.targetArchive) + '</small>' : ''),
+          esc(unique([x.reviewOrg, ...(x.reviewOrgs || [])]).join('、') || '—'),
           button('edit/' + type + ':' + x.id, '编辑', 'link'),
         ])}</tr>`;
       })
@@ -213,7 +225,7 @@ function planView() {
   </section>
   <section class="panel plan-panel">
     <div class="plan-tabs">${join(Object.entries(tabs), ([key, title]) => button('project-tab/' + key, title + `<small>${plan[key].length}</small>`, section === key ? 'chosen' : ''))}</div>
-    ${toolbar(type ? pickGate() + pickRole() + filter('domain', '全部领域', unique(items.map((x) => domainName(type, x)))) : `<small>${section === 'gates' ? '计划日期可在项目设置中调整' : '点击数量查看对应分工。空缺人员显示为待分配。'}</small>`, add)}
+    ${section === 'gates' ? '' : toolbar(type ? pickGate() + pickRole() + filter('domain', '全部领域', unique(items.map((x) => domainName(type, x)))) : `<small>点击数量查看分工。修改人员后，关联事项同步更新。</small>`, add)}
     ${list}
     <div class="footnote">计划字段可通过配置更新。点编辑维护实际进展。${actionLink('net-interface', '周报、月报与活动增量')}</div>
   </section>`;

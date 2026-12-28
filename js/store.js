@@ -17,6 +17,8 @@ function exampleProject(today = Calendar.today()) {
     supply: ['采购代表', '王欣'], npi: ['制造代表', '周扬'],
     test: ['测试经理', '陈宇'], qa: ['QA', '方宁'], pm: ['项目经理', '徐涛']
   };
+  const domains={pack:'PACK 整机',mde:'结构',supply:'采购',npi:'制造',test:'测试',qa:'质量',pm:'项目管理'};
+  for(const id in roles) roles[id].push('','',domains[id]);
   const gates = [
     ['TR1', '需求立项', -145, -145], ['TR3', '方案设计', -103, -101],
     ['TR4', '样机打样', -69, -68], ['TR4A', '设计验证', -32, -32],
@@ -68,7 +70,7 @@ function exampleProject(today = Calendar.today()) {
       sourcing:'已定点',code:'已编码',role:'supply',gate:'TR5',notes:''}));
 
   const batch = [
-    ['proto','样机批次 P0','TR4','内部样机线',8,8,100,'无','已完成',-71],
+    ['proto','样机批次 P0','TR4','内部样机线',8,8,null,'无','已完成',-71],
     ['pilot1','试制任务令 01','TR5','EMS 一线',8,8,94,'FAI 评审中','已完成',2],
     ['pilot2','试制任务令 02','TR5','EMS 一线',4,0,null,'FAI 评审中','待启动',6],
     ['mass','首批量产','TR6','量产二线',80,0,null,'待 MRR','待启动',32]
@@ -106,18 +108,20 @@ function exampleProject(today = Calendar.today()) {
     ({id:'d'+i,name,domain,gate,role,due:day(due),tag,review,required:'必选',method:'新建',
       archive:review==='已通过'?'eProject / '+gate+' / '+name:'',notes:''}));
 
+  doc[2].reviewOrg='SEG 委员会（最低）';
+  batch[1].minYield=95;
   const issue = [
     {id:'i1',number:'DTS00182',name:'低温工况下温差超标',domain:'热管理',role:'mde',severity:'严重',
-      di:6,gate:'TR5',due:day(4),status:'处理中',notes:'调整导热垫厚度，等待复测。'},
+      gate:'TR5',due:day(4),status:'处理中',notes:'调整导热垫厚度，等待复测。'},
     {id:'i2',number:'DTS00185',name:'试制扭矩数据缺失',domain:'制造',role:'pack',severity:'一般',
-      di:2,gate:'TR5',due:day(5),status:'打开',notes:'协调 EMS 补录数据。'},
+      gate:'TR5',due:day(5),status:'打开',notes:'协调 EMS 补录数据。'},
     {id:'i3',number:'DTS00179',name:'样机标签位置偏移',domain:'制造',role:'npi',severity:'提示',
-      di:1,gate:'TR5',due:day(-3),status:'关闭',notes:'已修订图纸。'}
+      gate:'TR5',due:day(-3),status:'关闭',notes:'已修订图纸。'}
   ];
   return {
     version:1, project:{name:'314Ah 液冷储能 PACK',type:'新架构',strategy:'外部 EMS 试制',demo:true},
     roles, role:'pack', gates, activities, material, batch, test, doc, issue,
-    rules:{lead:3,gateLead:7,minYield:95,maxDI:10,reportDays:7}, disabledRules:[], handling:{}
+    disabledRules:[], handling:{}
   };
 }
 
@@ -130,12 +134,12 @@ function createProject({name, start, template}) {
   const activities=scaffold?sample.activities.map(a=>({
     ...a, start:shift(a.start),due:shift(a.due),progress:0,setupLine:undefined
   })):[];
-  const roles=Object.fromEntries(Object.entries(sample.roles).map(([id,[label]])=>[id,[label,'']]));
+  const roles=Object.fromEntries(Object.entries(sample.roles).map(([id,[label,,,,domain]])=>[id,[label,'','','',domain]]));
   const gates=sample.gates.map(g=>({...g,plan:shift(g.plan),actual:''}));
   return Dependencies.prepare({
     version:1, project:{name,type:'待确认',strategy:'待确认',demo:false},
     roles,role:'pack',gates,activities,material:[],batch:[],test:[],doc:[],issue:[],
-    rules:sample.rules,disabledRules:[],handling:{}
+    disabledRules:[],handling:{}
   }, '示例框架');
 }
 
@@ -185,8 +189,9 @@ function validateProject(input) {
   const validNumber = n => Number.isFinite(n) && n>=0;
   const validRole = role => Object.hasOwn(input.roles,role);
   require(input.version===1 && input.project.name && validRole(input.role) && validRole('pm') && Array.isArray(input.disabledRules));
-  require(Object.entries(input.roles).every(([key,r])=>validId(key)&&r.length===2&&r.every(v=>typeof v==='string')));
-  require(['lead','gateLead','maxDI','minYield'].every(k=>validNumber(input.rules[k])));
+  require(Object.entries(input.roles).every(([key,r])=>validId(key)&&r.length>=2&&r.length<=5&&r.every(v=>typeof v==='string')));
+  require(input.issue.every(x=>Workflow.weight(x)!=null));
+  require(input.gates.every(g=>g.diTarget==null||validNumber(g.diTarget)));
   require(input.gates.length && input.gates.every(g=>validId(g.id)&&validDay(g.plan)&&(!g.actual||validDay(g.actual))));
   const ref = exampleProject();
   for (const type of ['activities',...Engine.types]) {
@@ -211,5 +216,6 @@ function validateProject(input) {
   }
   for (const h of Object.values(input.handling)) require(validRole(h.role) && validDay(h.due));
   Dependencies.prepare(input);
+  // 复用配置预览的可选指导书字段校验，包括参与角色、产出关系及各 TR 评审点。
   ProjectPlan.validateLinks(input);
 }

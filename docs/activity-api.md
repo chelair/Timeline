@@ -10,7 +10,7 @@
 
 > 先读本说明和活动目录。按目录中的项目 ID、活动 ID 和角色、泳道、TR 枚举整理资料。输出一个 UTF-8 的 pack-activities/1 JSON，以及一份待确认清单。每一行标出能让人回查的原文位置。不得把名称相似、上下行排列、日期先后或同属某 TR 当作依赖证据。无法确定的映射、前置关系、日期或百分比放进待确认清单。不要重建整份项目、覆盖备份、改 localStorage 或自行生成新的项目 ID。报告只更新摘要及有据可查的手填进度。
 
-1. 在“时间线地图 → 活动导入”导出当前目录。目录用于映射，“项目设置 → 导出当前项目备份”得到完整备份。目录仍含活动名称、来源和排期。
+1. 在“时间线地图 → 活动导入”导出当前目录。目录用于映射，“项目配置 → TR 过点计划 → 导出当前项目备份”得到完整备份。目录仍含活动名称、来源和排期。
 2. 指导书、周报、月报各生成单独的增量。先处理指导书新增的活动，确认导入后重新导出目录，再处理引用这些 ID 的报告。
 3. 导入前可用下文的只读预检命令。在“活动导入”选择文件，核对新增节点、计划日期、责任角色、前置列表或进度变化，再点“确认写入”。取消预览不会写入。任一行冲突时整批不写入。
 4. 在“初始依赖”对照初始与当前前置。点击活动可看到 ID、来源和最近一次报告摘要。导入后的项目如需回退到导入前，使用事先保存的完整备份。
@@ -46,6 +46,12 @@
 | `rows` | 活动数组，单批内每个活动 ID 只能出现一次。只补角色、交付件或报告章节时写 `[]` |
 | `roles / deliverables` | 只限指导书，可选数组。新增角色、补空缺人名、追加交付件 |
 | `sections` | 只限周报或月报，可选对象。每次提供该期完整的章节快照 |
+
+### 从工作簿整理指导书
+
+参见[离线转换命令与排期、依赖样例](agent-adaptation.md)。本机运行 `tools/parse-guide.cjs` 生成规范化原文、来源、ID 映射和核对清单。使用 `tools/guide-import.cjs` 配合最新目录生成排期与前置模板，核对后再运行生成 `guide-candidate.json` 和 `import-pending.json`。仅前者且内容为有效增量对象时可提交预览。原表、规范化 JSON、模板、清单和映射表均不能直接提交。
+
+活动目录格式仍为 `pack-catalog/1`。活动可返回 `participants / outputs`，交付件返回 `due` 和可选的 `reviewPoints`。目录的 `initialDeps` 用于核对首次关系，`deps` 表示当前连线。
 
 ### 指导书示例
 
@@ -83,7 +89,10 @@
 
 - 新活动需要示例中全部行字段。`gate / lane / role` 使用目录中的键，角色也可在本包中声明。资料没有排期时先列入待确认清单。进度从 0 开始。明确为产线调试时可增加 `"process":"setup"` 和 `"setupLine":"产线标识"`，省略产线表示通用。只有直接连接到试制汇总活动的调试才参与该任务的开工判断。
 - `roles` 行按示例填写。未知人名省略 `person`，界面显示“待分配”。后续携带相同 `id / label`、新 `ref` 和已确认的 `person` 补入。重导不会清空人名，已有不同人名或角色名会报冲突。不得用示例人名代填。
-- `deliverables` 行按示例填写。`required` 取必选或可选，`tag` 取常规、关键或安全，`method` 取新建或复用。导入从待评审、未归档开始。相同定义跳过，ID 或同节点同名冲突拒绝，保留当前评审和归档结果。未知字段值先留在待确认清单。
+- `deliverables` 行按示例填写。`required` 取必选、条件必选或可选，`tag` 取常规、关键或安全，`method` 取新建或复用。导入从待评审、未归档开始。相同定义跳过，ID 或同节点同名冲突拒绝，保留当前评审和归档结果。未知字段值先留在待确认清单。
+- 仅 `kind = guide` 可附带[指导书与关系字段](project-plan.md#指导书与关系字段)。活动行支持 `domain / reviewOrg / required / applicability / description / participants / inputs / outputTexts / outputs / reviewOrgs / guideMeta`。角色和交付件可以在同一批次声明。`outputs` 仅保存确认的交付件 ID，未匹配的文本放在 `outputTexts`。参与角色和输出关系不产生依赖。
+- 交付件可带 `reviewOrg / applicability / reviewPoints / key / safety / keyNote / safetyNote / targetArchive / docType / classification / language / c9x`。跨 TR 共享一条交付件时 `reviewPoints` 含主评审点且不重复。同名分行的评审点不可重叠。目标归档位置只填 `targetArchive`，禁止带 `archive / review`。
+- 条件必选缺省待确认，不计入必选就绪率。适用性由获授权人员在项目中确认。既有活动补录指导书信息或补连产出关系，请从最新项目配置按 ID 更新。
 - 已有活动可只提供 `id / name / deps / ref`。请使用目录中的 `initialName` 和 `initialDeps` 核对。初始名称、前置集合相同就跳过，额外的计划字段不会覆盖现状。当初始 A → B 已被项目改成 C → B，重复导入 A → B 后项目仍为 C → B。
 - 同 TR 同名但不同 ID、未知端点、重复前置、自环和循环会拒绝。不得按行号重新给已有活动分配 ID。`ref` 是可回查的原文位置，活动编码与原文位置应分开维护。
 
@@ -124,7 +133,7 @@
 | 读取方式 | 依据与作用 |
 | --- | --- |
 | `Workflow.order(batch, activities)` | `purpose / line / bom` 描述用途、产线和 BOM。`route / step` 表示当前到料环节，选项见 `Workflow.routes`。`parts[]` 为下层物料 `{code, qty}`。`resource` 表明上游或产线占用情况。返回 `ready / reasons / setup`。试制须关联适用且进度为 100 的调试，`scrapped` 单独记录。调料状态按实际登记，系统不访问仓库。 |
-| `Workflow.test(test, project, today)` | SIT 的 `orderId` 关联同 TR 的 `batch.id`。比较 `qualified` 与 `samples`，不从直通率推算合格数。返回 `enough / sample / reportDue / candidate`。多个测试组共用样机时不自动扣减。`completedOn` 加 `rules.reportDays` 默认 7 个自然日，`reportPlan` 可另定，提醒上限取计划过点日。 |
+| `Workflow.test(test, project, today)` | SIT 的 `orderId` 关联同 TR 的 `batch.id`。比较 `qualified` 与 `samples`，不从直通率推算合格数。返回 `enough / sample / reportDue / candidate`。多个测试组共用样机时不自动扣减。优先使用 `reportPlan`，其次使用 `completedOn` 加该测试的 `reportDays`，未配置则不推算。 |
 | `Engine.compute(project).current.review` | `stop` 为高风险未回归通过、未关闭致命或严重问题。`unfiled` 为未满足报备条件的长周期测试。提前填写 `filedOn`、`riskDecision = 风险可控`、`riskNote` 且无失败项的未完成长周期测试进入 `exceptions`。其他项目全部就绪后 `riskOnly` 才为真。实际过点仍需人工确认，未完成项不算验收。 |
 
 不要按测试类别名称自动确定 `riskClass`。标记“高风险”且失败后，需用例全部通过并明确记录 `regression = 已通过`。测试通过但报告仍在评审时显示待确认，当前验收口径要求报告及评审通过。FAI 记录产线能力，独立于样机是否可送测。

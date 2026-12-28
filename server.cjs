@@ -21,7 +21,7 @@ const types = {
   '.md': 'text/markdown',
 };
 const allowed =
-  /^\/(index\.html|js\/[\w-]+\.js|css\/[\w-]+\.css|assets\/[\w-]+\.svg|docs\/(project-review\.html|project-plan\.md|activity-api\.md|local-api\.md))$/;
+  /^\/(index\.html|js\/[\w-]+\.js|css\/[\w-]+\.css|assets\/[\w-]+\.svg|docs\/(project-review\.html|project-plan\.md|activity-api\.md|local-api\.md|agent-adaptation\.md))$/;
 
 function servePage(url, res) {
   const file = url === '/' ? '/index.html' : url;

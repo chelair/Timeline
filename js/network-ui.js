@@ -75,7 +75,8 @@ function interfaceView() {
     <h3>2. 选择整理后的增量 JSON</h3>
     <p>指导书可新增活动、初始连线和交付件，补充空缺责任人。周报、月报可更新活动摘要、手填进度和总览中的报告章节。已调整的连线会保留。</p>
     <div class="io-actions">${button('net-file', icon('upload', 16) + '选择 JSON 并预览', 'btn primary')}</div>
-    <p class="hint">此入口接收 pack-activities/1 和 pack-plan/1 格式。原始 Word、Excel 和邮件需要先转换。完整备份的还原入口位于项目设置。</p>`
+    <p class="hint">此入口接收 pack-activities/1 和 pack-plan/1 格式。原始 Word、Excel 和邮件需要先转换。完整备份的还原入口位于项目配置的 TR 过点计划。</p>
+    <p>指导书 XLSX 可用本机脚本生成排期和前置核对模板。<a class="link" href="docs/agent-adaptation.md" download>下载指导书适配说明</a></p>`
   );
 }
 let pendingPacket;

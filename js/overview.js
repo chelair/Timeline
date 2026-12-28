@@ -42,14 +42,15 @@ function hero() {
 }
 function metrics() {
   const stage = model.current.id;
-  const at = (type) => model.groups[type].filter((r) => r.gate === stage);
+  const at = (type) => model.groups[type].filter((r) => Engine.atGate(r.item, stage));
   const kit = at('material');
-  const batches = at('batch').filter((r) => r.item.yieldRate != null && r.item.produced);
+  const batches = at('batch');
   const tests = at('test');
-  const docs = at('doc').filter((r) => r.item.required === '必选');
+  const docs = at('doc').filter((r) => Engine.required(r.item));
   const count = (rows) => rows.filter((r) => r.done).length;
   const sum = (rows, fn) => rows.reduce((s, r) => s + fn(r.item), 0);
-  const made = sum(batches, (x) => x.produced);
+  const made = sum(batches, (x) => x.produced),
+    goal = sum(batches, (x) => x.qty);
   const passed = sum(tests, (x) => x.passed);
   const total = sum(tests, (x) => x.total);
   return [
@@ -60,17 +61,7 @@ function metrics() {
       kit.length,
       '已齐套 ' + count(kit) + ' / ' + kit.length + ' 项',
     ],
-    [
-      'batch',
-      '试制直通率',
-      made && Math.round(sum(batches, (x) => x.yieldRate * x.produced) / made),
-      made,
-      batches.some((b) => b.item.minYield != null)
-        ? '低于各自目标 ' +
-          batches.filter((b) => b.item.yieldRate < (b.item.minYield ?? data.rules.minYield)).length +
-          ' 项'
-        : '目标 ≥ ' + data.rules.minYield + '%',
-    ],
+    ['batch', '生产计划达成率', goal && Engine.pct(made, goal), goal, '已生产 ' + made + ' / ' + goal + ' 台'],
     ['test', '测试通过率', total && Engine.pct(passed, total), total, '已通过 ' + passed + ' / ' + total + ' 项'],
     [
       'doc',
@@ -143,12 +134,12 @@ function briefingPanels() {
 function overview() {
   const { open, tasks, current } = model;
   const issues = model.groups.issue.filter((r) => r.gate === current.id && !r.done);
-  const di = issues.reduce((n, r) => n + r.item.di, 0);
+  const di = current.di;
   return (
     hero() +
     (!data.project.demo
       ? `<section class="panel plan-intro"><div><b>全项目 · ${data.activities.length} 个活动节点 · ${data.doc.length} 项交付件 · ${data.batch.length} 项生产任务 · ${data.test.length} 组测试</b>
-      <small>${data.network.lastPlan ? '最近导入 ' + esc(data.network.lastPlan.documentId + ' / ' + data.network.lastPlan.revision) + '。下方指标按 ' + esc(current.id) + ' 统计。' : '可录入角色与基线，或导出配置交给内网 AI 按指导书填写。请核对预置日期与阈值。'}</small></div>${button('go/plan', '打开项目配置' + icon('right', 15), 'btn primary')}</section>`
+      <small>${data.network.lastPlan ? '最近导入 ' + esc(data.network.lastPlan.documentId + ' / ' + data.network.lastPlan.revision) + '。下方指标按 ' + esc(current.id) + ' 统计。' : '可录入角色与基线，或导出配置交给内网 AI 按指导书填写。请核对预置日期和 DI 目标。'}</small></div>${button('go/plan', '打开项目配置' + icon('right', 15), 'btn primary')}</section>`
       : '') +
     metricCards() +
     `<div class="overview-lists">
@@ -165,7 +156,7 @@ function overview() {
     ${panelTitle(esc(current.id) + ' 过点检查 ' + reviewBadge(current), actionLink('gate/' + current.id, '查看准入项'), 'target')}
     <div class="summary-body">
       ${button('gate/' + current.id, `准入就绪 <b>${current.percent}%</b><progress value="${current.percent}" max="100"></progress>`, '')}
-      ${button('metric/issue', `遗留问题 <b>${issues.length} 项</b>DI <b class="${di > data.rules.maxDI ? 'red' : ''}">${di}</b> / ${data.rules.maxDI}`, '')}
+      ${button('metric/issue', `遗留问题 <b>${issues.length} 项</b>DI <b class="${di >= current.diTarget ? 'red' : ''}">${di}</b> · 目标 ${current.diTarget}`, '')}
       ${button(
         'go/alerts',
         join(

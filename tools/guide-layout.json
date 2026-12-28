@@ -1,0 +1,42 @@
+{
+  "activities": {
+    "sheets": ["PACK开发活动指导"],
+    "columns": {
+      "gate": ["TR阶段点", "TR阶段", "阶段点"],
+      "name": ["开发活动", "活动名称"],
+      "description": ["活动描述", "活动说明"],
+      "required": ["A/B版本是否必选", "是否必选", "必选性"],
+      "owner": ["交付责任人", "主责角色", "责任角色"],
+      "participants": ["参与责任人", "参与角色"],
+      "inputs": ["输入", "输入材料"],
+      "outputs": ["输出", "输出交付件"],
+      "reviewOrgs": ["评审组织"],
+      "process": ["流程"],
+      "standards": ["规范/标准", "规范标准"],
+      "operationGuide": ["操作指导"],
+      "template": ["模板"],
+      "checklist": ["Checklist", "检查表"],
+      "targetArchive": ["交付件归档位置", "归档路径"],
+      "c9x": ["C9X项目说明（换电芯、换单板项目）", "C9X项目说明"],
+      "category": ["活动类别"]
+    }
+  },
+  "deliverables": {
+    "sheets": ["PACK交付件清单"],
+    "columns": {
+      "domain": ["领域", "责任领域"],
+      "name": ["文档名称", "交付件名称"],
+      "docType": ["交付件类型", "文档类型"],
+      "required": ["A/B版本是否必选", "是否必选", "必选性"],
+      "method": ["处理方式"],
+      "reviewPoints": ["评审点", "评审节点"],
+      "classification": ["密级"],
+      "owner": ["责任角色", "交付责任人"],
+      "language": ["语言"],
+      "targetArchive": ["归档路径", "交付件归档位置"],
+      "keyNote": ["是否为关键交付件", "关键交付件"],
+      "safetyNote": ["是否为储能安全交付件", "储能安全交付件"],
+      "c9x": ["C9X项目说明（换电芯、换单板项目）", "C9X项目说明"]
+    }
+  }
+}

@@ -27,8 +27,9 @@ function ownerCell(r) {
   return pair(domainName(r.type, r.item), ownerName(r.role));
 }
 const match = (key, value) => !ui.filters[key] || ui.filters[key] === String(value);
+const matchPoint = (x) => !ui.filters.gate || Engine.atGate(x, ui.filters.gate);
 function commonFilters(row) {
-  return match('role', row.role) && match('gate', row.gate) && (!ui.filters.risk || row.level > 0);
+  return match('role', row.role) && matchPoint(row.item) && (!ui.filters.risk || row.level > 0);
 }
 const entityNames = {
   material: '物料',
@@ -70,26 +71,37 @@ const domainTables = {
     ],
   },
   batch: {
-    headers: ['任务 / 产线', '到料环节', '开工检查', '产出 / 计划', '合格数', '直通率', '产线认证', '计划完成'],
+    headers: [
+      '任务 / 产线',
+      '到料环节',
+      '开工检查',
+      '产出 / 计划',
+      '合格数',
+      '认证直通率',
+      '产线认证',
+      '计划完成',
+    ],
     values: (x, row) => [
       pair(x.name, x.line + (x.bom ? ' · ' + x.bom : '')),
       pair(row.flow.step, row.flow.route),
       badge(row.flow.label, row.flow.started ? 'blue' : row.flow.ready ? 'green' : 'orange'),
       x.produced + ' / ' + x.qty,
       x.qualified ?? '—',
-      `<span class="${x.yieldRate != null && x.yieldRate < (x.minYield ?? data.rules.minYield) ? 'orange' : ''}">${x.yieldRate == null ? '—' : x.yieldRate + '%'}</span><small>目标 ≥ ${x.minYield ?? data.rules.minYield}%</small>`,
+      Workflow.certification(x)
+        ? `<span class="${x.minYield != null && x.yieldRate != null && x.yieldRate < x.minYield ? 'orange' : ''}">${x.yieldRate == null ? '—' : x.yieldRate + '%'}</span><small>${x.minYield == null ? '未设目标' : '目标 ≥ ' + x.minYield + '%'}</small>`
+        : '—',
       esc(x.cert),
       x.due,
     ],
   },
   doc: {
-    headers: ['交付件 / 领域', '属性', '方式', '评审组织 / 状态', '归档位置', '计划日期'],
+    headers: ['交付件 / 领域', '属性', '方式', '评审组织 / 状态', '实际归档 / 目标位置', '计划日期'],
     values: (x) => [
       pair(x.name, x.domain),
-      esc(x.required + ' · ' + x.tag),
+      pair(requirement(x), docTags(x).join(' · ')),
       esc(x.method),
       pair(x.reviewOrg || '—', x.review),
-      archiveLink(x.archive),
+      archiveLink(x.archive) + (x.targetArchive ? '<small class="ellipsis" title="' + esc(x.targetArchive) + '">目标 · ' + esc(x.targetArchive) + '</small>' : ''),
       x.due,
     ],
   },
@@ -99,7 +111,7 @@ const domainTables = {
       pair(x.name, x.number),
       esc(x.domain),
       badge(x.severity, { 致命: 'red', 严重: 'red', 一般: 'orange', 提示: 'gray' }[x.severity]),
-      x.di,
+      x.status === '关闭' ? '—' : Workflow.weight(x),
       `<span class="ellipsis" title="${esc(x.notes)}">${esc(x.notes || '—')}</span>`,
       x.due,
     ],
@@ -125,7 +137,7 @@ function summaryStats(type, rows) {
       return stats([
         ['生产任务', rows.length],
         ['已生产 / 计划', totalOf(rows, 'produced') + ' / ' + totalOf(rows, 'qty')],
-        ['默认目标直通率', '≥ ' + data.rules.minYield + '%'],
+        ['认证任务', rows.filter((r) => Workflow.certification(r.item)).length],
         ['开工条件待核对', rows.filter((r) => !r.flow.started && !r.flow.ready).length, 'orange'],
       ]);
     case 'test':
@@ -138,16 +150,17 @@ function summaryStats(type, rows) {
     case 'doc':
       return stats([
         ['交付件总数', rows.length],
-        ['必选件就绪率', percentOf(rows.filter((r) => r.item.required === '必选')), 'blue'],
+        ['必选件就绪率', percentOf(rows.filter((r) => Engine.required(r.item))), 'blue'],
         ['待归档', rows.filter((r) => r.status === '待归档').length],
         ['待评审 / 评审中', rows.filter((r) => ['待评审', '评审中'].includes(r.status)).length],
       ]);
     case 'issue':
+      const warningCount = model.gates.filter((g) => g.di >= g.diTarget && match('gate', g.id)).length;
       return stats([
         ['未关单', unfinished.length],
         ['致命 / 严重', unfinished.filter((r) => Workflow.severe(r.item)).length, 'red'],
-        ['未关闭 DI', totalOf(unfinished, 'di')],
-        ['分节点 DI 目标', '≤ ' + data.rules.maxDI],
+        ['未关闭 DI', Workflow.di(unfinished)],
+        ['达到 DI 预警目标', warningCount + ' 个 TR', warningCount ? 'orange' : ''],
       ]);
   }
 }
@@ -158,7 +171,8 @@ function domainView() {
     (r) =>
       commonFilters(r) &&
       match('status', r.status) &&
-      ['domain', 'vendor', 'required', 'tag', 'severity'].every((k) => match(k, r.item[k]))
+      (!ui.filters.tag || docTags(r.item).includes(ui.filters.tag)) &&
+      ['domain', 'vendor', 'required', 'severity'].every((k) => match(k, r.item[k]))
   );
   const extra =
     {
@@ -170,7 +184,7 @@ function domainView() {
     pickGate() +
       pickRole() +
       filter('status', '全部状态', unique(all.map((r) => r.status))) +
-      join(Object.entries(extra), ([k, name]) => filter(k, name, unique(all.map((r) => r.item[k])))) +
+      join(Object.entries(extra), ([k, name]) => filter(k, name, unique(all.flatMap((r) => k === 'tag' ? docTags(r.item) : r.item[k])))) +
       toggle('risk', '仅风险'),
     button('new/' + type, icon('plus', 16) + '新增' + entityNames[type], 'btn primary')
   );
@@ -185,7 +199,7 @@ function domainView() {
         const receive = type === 'material' && x.stock < x.qty ? button('receive/' + row.id, '到货', 'link') : '';
         return `<tr>${cells([
           ...config.values(x, row),
-          esc(row.gate),
+          esc(pointNames(x)),
           ownerCell(row),
           badge(row.status, row.done ? 'green' : row.status === '暂停' ? 'red' : 'blue'),
           row.alert ? button('alert/' + row.key, riskBadge(row.level), '') : riskBadge(0),
@@ -196,8 +210,8 @@ function domainView() {
   }
   const subtitle = {
     batch: '同一 BOM 和产线可有先后多张任务令。开工按本次到料、调试与资源情况核对，FAI 单独记录产线能力。',
-    doc: '必选件通过评审并填写归档位置后计入就绪。',
-    issue: 'DI 由每条问题手工填写，关闭后移出统计。',
+    doc: '必选及已确认适用的条件件通过评审并实际归档后计入就绪。同一条记录在多个评审点共享结果。',
+    issue: '未关闭问题按致命 × 10、严重 × 3、一般 × 1、提示 × 0.1 自动计算 DI。每个 TR 独立预警。',
     test: '点击单元格维护样机来源、回归结果、报告及长周期报备。送测看来源任务的合格数，多个测试组的样机分配由人确认。',
     material: '库存满足需求且已完成定点、编码的物料计入齐套。',
   }[type];
@@ -261,7 +275,7 @@ function alertsView() {
   const list = all.filter((a) => {
     const row = normal ? a : a.row;
     return (
-      match('gate', row.gate) &&
+      matchPoint(row.item) &&
       match('role', row.role) &&
       match('type', row.type) &&
       (normal || (match('level', a.level) && (f.state ? a.status === f.state : a.status !== '关闭')))
@@ -281,7 +295,7 @@ function alertsView() {
             cells([
               esc(r.name),
               rowLabel(r),
-              esc(r.gate),
+              esc(pointNames(r.item)),
               r.due,
               ownerCell(r),
               esc(r.status),
@@ -297,7 +311,7 @@ function alertsView() {
             '<tr>' +
             cells([
               riskBadge(a.level),
-              pair(a.row.name, a.row.gate + ' · ' + rowLabel(a.row)),
+              pair(a.row.name, pointNames(a.row.item) + ' · ' + rowLabel(a.row)),
               `<div class="reason">${esc(a.reason)}${a.reasons.length > 1 ? '<small>另有 ' + (a.reasons.length - 1) + ' 条原因</small>' : ''}</div>`,
               ownerCell(a.row) + (a.role !== a.row.role ? `<small>跟进 · ${esc(ownerName(a.role))}</small>` : ''),
               a.due,
@@ -316,23 +330,24 @@ function alertsView() {
 }
 
 function settingsView() {
-  const { project, rules, gates } = data;
-  return `<form id="settings" class="settings">
-    <section class="panel">${panelTitle('项目参数')}
+  const { project, gates } = data;
+  return `<form id="settings" class="settings merged-settings">
+    <section class="panel wide">${panelTitle('TR 过点计划 · TR 评审委员会', button('go/timeline', '查看排期', 'link'))}
+      ${table(
+        ['评审点', '阶段名称', '计划日期', '实际过点日期', '当前 DI', 'DI 预警目标', '准入检查'],
+        gates.map(
+          (g, i) =>
+            `<tr>${cells(['<b>' + esc(g.id) + '</b>', field('stage' + i, '', g.name), field('plan' + i, '', g.plan, 'date'), field('actual' + i, '', g.actual, 'date', '', false), badge(model.gates[i].di, model.gates[i].di >= model.gates[i].diTarget ? 'orange' : 'gray'), field('target' + i, '', g.diTarget ?? 15, 'number', 'step="0.1"'), button('gate/' + g.id, reviewBadge(model.gates[i]), 'link')])}</tr>`
+        )
+      )}
+      <div class="footnote">DI 仅统计未关闭问题。致命 × 10、严重 × 3、一般 × 1、提示 × 0.1。达到目标仅预警。实际日期留空表示尚未过点。</div>
+    </section>
+    <section class="panel wide">${panelTitle('项目参数')}
       <div class="form-grid">
       ${field('name', '项目名称', project.name)}
       ${field('type', '版本类型', project.type)}
       ${field('strategy', '试制策略', project.strategy)}
       <label class="toggle"><input type="checkbox" name="demo" ${project.demo ? 'checked' : ''}>显示示例项目标记</label>
-      </div>
-    </section>
-    <section class="panel">${panelTitle('预警阈值', badge('可调整', 'blue'))}
-      <div class="form-grid">
-      ${field('lead', '临期与依赖提前量（天）', rules.lead, 'number')}
-      ${field('gateLead', '过点检查提前量（天）', rules.gateLead, 'number')}
-      ${field('minYield', '目标直通率（%）', rules.minYield, 'number', 'max="100" step="any"')}
-      ${field('maxDI', '每个节点的 DI 上限', rules.maxDI, 'number', 'step="any"')}
-      ${field('reportDays', '报告正常出具周期（自然日）', rules.reportDays ?? 7, 'number')}
       </div>
     </section>
     <section class="panel wide">${panelTitle('预警规则')}
@@ -341,19 +356,9 @@ function settingsView() {
         ([key, label]) =>
           `<label class="toggle"><input type="checkbox" name="rules" value="${key}" ${data.disabledRules.includes(key) ? '' : 'checked'}>${label}</label>`
       )}</div>
-      <div class="footnote">勾选要启用的规则。关闭规则只影响风险提示，过点就绪条件保持不变。</div>
+      <div class="footnote">临期与依赖提前 3 天提醒，过点提前 7 天检查。关闭规则只影响风险提示，过点就绪条件保持不变。</div>
     </section>
-    <section class="panel wide">${panelTitle('里程碑计划', button('go/timeline', '查看排期', 'link'))}
-      ${table(
-        ['评审点', '阶段名称', '评审组织', '计划日期', '实际过点日期', '就绪项'],
-        gates.map(
-          (g, i) =>
-            `<tr>${cells(['<b>' + esc(g.id) + '</b>', field('stage' + i, '', g.name), field('org' + i, '', g.reviewOrg, 'text', 'placeholder="待确认"', false), field('plan' + i, '', g.plan, 'date'), field('actual' + i, '', g.actual, 'date', '', false), model.gates[i].ready + ' / ' + model.gates[i].entries.length])}</tr>`
-        )
-      )}
-      <div class="footnote">实际日期留空表示尚未过点。修改节点计划不会自动移动各项工作日期。</div>
-    </section>
-    <div class="wide form-actions"><button class="btn primary">保存项目设置</button></div>
+    <div class="wide form-actions"><button class="btn primary">保存项目配置</button></div>
     <section class="panel wide">${panelTitle(Workspace.sqlite ? '本机数据库 · SQLite' : '本地数据', Workspace.sqlite ? button('project-history', '版本历史', 'link') : '')}
       <div class="inline backups">${button('project-list', icon('folder', 16) + '我的项目')}${button('export', icon('download', 16) + '导出当前项目备份')}${button('import', icon('upload', 16) + '导入项目备份')}${button('reset', icon('reset', 16) + '另建示例项目')}</div>
       <div class="footnote">${Workspace.hint} 还原只替换相同 ID 的项目。指导书配置请从“项目配置”导入。</div>

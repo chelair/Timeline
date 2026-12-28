@@ -48,14 +48,15 @@ function gateDetails(id) {
     g.id + ' · ' + g.name,
     `<div class="info-box">
     <p>计划日期 &nbsp; ${g.plan} &nbsp; &nbsp; 实际日期 &nbsp; ${g.actual || '待过点'}</p>
-    ${g.reviewOrg ? `<p>评审组织 &nbsp; ${esc(g.reviewOrg)}</p>` : ''}
-    <p>准入就绪 &nbsp; <b>${g.ready} / ${rows.length}</b> &nbsp; ${actionLink('go/settings', '调整节点日期')}</p></div>
+    <p>TR 评审委员会 · 未关闭 DI ${g.di} · 预警目标 ${g.diTarget}</p>
+    <p>准入就绪 &nbsp; <b>${g.ready} / ${rows.length}</b> &nbsp; ${actionLink('go/gates', '调整节点日期')}</p></div>
     <h3>准入判断 &nbsp; ${reviewBadge(g)}</h3>
     ${g.review.stop.length ? '<p class="red">高风险测试须回归通过，致命或严重问题必须关闭。</p>' + previewRows(g.review.stop) : ''}
     ${g.review.unfiled.length ? '<p class="hint">以下长周期测试尚未满足提前报备和风险可控条件，或仍有失败项。</p>' + previewRows(g.review.unfiled) : ''}
     ${g.review.exceptions.length ? '<p class="hint">以下长周期测试已提前报备且风险可控，仍保留为未完成项。需单独确认评审结论。</p>' + previewRows(g.review.exceptions) : ''}
+    ${g.conditions.length ? '<h3>条件项待确认 · ' + g.conditions.length + '</h3><p class="hint">请点开确认适用性。确认适用后计入准入。</p>' + previewRows(g.conditions) : ''}
     <h3>准入条件与遗留项</h3>${previewRows(rows)}
-    <p class="hint">汇总活动按一项计算，点开可查看明细。可选交付件不计入准入。</p>`
+    <p class="hint">汇总活动按一项计算，点开可查看明细。可选和不适用的项目不计入准入。</p>`
   );
 }
 function alertDetails(row) {
@@ -70,7 +71,7 @@ function alertDetails(row) {
     '预警处置',
     `<div class="info-box">
     <h3>${riskBadge(a.level)} &nbsp;${esc(row.name)}</h3>
-    <p>${esc(row.gate)} · ${esc(responsibility(row))}</p>
+    <p>${esc(pointNames(row.item))} · ${esc(responsibility(row))}</p>
     ${actionLink(openRow(row), '查看并更新对象')}</div>
     <h3>预警原因</h3><ul>${join(a.reasons, (r) => '<li>' + esc(r) + '</li>')}</ul>
     <h3>建议动作</h3><p>${esc(a.action)}</p>
@@ -94,6 +95,36 @@ function dependencyFields(node) {
   return `<details ${node.deps.length ? 'open' : ''}><summary>前置活动（${node.deps.length}）</summary>
     <div class="deps">${join(options, (a) => `<label class="toggle"><input type="checkbox" name="deps" value="${esc(a.id)}" ${node.deps.includes(a.id) ? 'checked' : ''}>${esc(a.gate + ' · ' + a.name)}</label>`)}</div></details>`;
 }
+function guideInfo(type, x) {
+  const items = [];
+  function line(label, value, markup = false) {
+    if (Array.isArray(value)) value = value.join('、');
+    if (value) items.push('<dt>' + esc(label) + '</dt><dd>' + (markup ? value : esc(value)) + '</dd>');
+  }
+  function links(title, rows) {
+    if (rows.length) line(title, join(rows, (r) => actionLink(openRow(r), pointNames(r.item) + ' · ' + r.name)), true);
+  }
+  if (type === 'activity') {
+    line('活动描述', x.description);
+    links('当前前置', x.deps.map(model.activity));
+    line('参与角色', x.participants?.map(ownerName));
+    line('输入', x.inputs);
+    line('输出原文', x.outputTexts);
+    links('输出交付件', (x.outputs || []).map((id) => model.objects.get('doc:' + id)));
+    line('评审组织', x.reviewOrgs);
+    for (const [key, title] of Object.entries(ProjectPlan.metaLabels)) line(title, x.guideMeta?.[key]);
+  } else {
+    line('评审点', pointNames(x) + (x.reviewPoints?.length > 1 ? '（共用评审、归档和适用性）' : ''));
+    links('来源活动', sourceActivities(x.id).map((a) => model.activity(a.id)));
+    line('目标归档位置', x.targetArchive);
+    line('交付件类型', x.docType);
+    line('密级 / 语言', [x.classification, x.language].filter(Boolean).join(' / '));
+    line('关键标记', x.keyNote);
+    line('安全标记', x.safetyNote);
+    line('适用说明', x.c9x);
+  }
+  return items.length ? '<h3>关联与要求</h3><dl class="guide-info">' + items.join('') + '</dl>' : '';
+}
 function recordEditor(type, row) {
   if (row?.item.docId) return recordEditor('doc', model.objects.get('doc:' + row.item.docId));
   const adding = !row;
@@ -111,13 +142,16 @@ function recordEditor(type, row) {
     produced: 0,
     passed: 0,
     failed: 0,
-    di: 0,
   };
   const f = (key, label, kind, attrs, required) => field(key, label, x[key], kind, attrs, required);
   const qty = (key, label) => f(key, label, 'number', 'min="1"');
   const optional = (key, label) => f(key, label, 'text', '', false);
   let html = '',
     below = '';
+  if (type === 'doc' || type === 'activity') {
+    html += f('required', '必选性', ProjectPlan.requiredValues) +
+      '<div data-extra="condition">' + f('applicability', '条件适用性', ['待确认', '适用', '不适用']) + '</div>';
+  }
   if (type === 'activity') {
     if (x.source) {
       below = `<h3>关联明细 · ${esc(x.gate)} ${pages[x.source][0]}</h3>
@@ -141,7 +175,7 @@ function recordEditor(type, row) {
         <p class="hint wide">将此活动连到对应试制活动。调试消耗和报废不计入试制产出。</p></div></div>`;
     }
     html += f('start', '计划开始', 'date');
-    if (row) below += activityInfo(x);
+    if (row) below += guideInfo(type, x) + activityInfo(x);
     below += dependencyFields(x);
   }
   if (type === 'material')
@@ -174,16 +208,9 @@ function recordEditor(type, row) {
       qty('qty', '计划数量') +
       f('produced', '已生产', 'number') +
       f('qualified', '质量确认合格数', 'number', '', false) +
-      f('yieldRate', '直通率（%）', 'number', 'max="100" step="0.1"', false) +
-      f(
-        'minYield',
-        '本任务直通率目标（%）',
-        'number',
-        `max="100" step="any" placeholder="默认 ${data.rules.minYield}"`,
-        false
-      ) +
       f('status', '生产状态', ['待启动', '生产中', '暂停', '已完成']) +
-      f('cert', '产线认证记录', ['无', '待 FAI', 'FAI 评审中', 'FAI 通过', '待 MRR', 'MRR 评审中', 'MRR 通过']);
+      f('cert', '产线认证记录', ['无', '待 FAI', 'FAI 评审中', 'FAI 通过', '待 MRR', 'MRR 评审中', 'MRR 通过']) +
+      `<div class="wide" data-extra="yield"><div class="form-grid">${f('yieldRate', '认证直通率（%）', 'number', 'max="100" step="0.1"', false)}${f('minYield', '认证目标（%）', 'number', 'max="100" step="any"', false)}</div></div>`;
   if (type === 'test')
     html +=
       f('phase', '验证阶段', 'text', 'placeholder="SDV / SIT / SVT"') +
@@ -211,17 +238,18 @@ function recordEditor(type, row) {
         ${f('riskNote', '未完成原因与评估依据', 'textarea', '', false)}
        </div></div>` +
       f('completedOn', '测试完成日期', 'date', '', false) +
-      f('reportPlan', '另定报告日期', 'date', '', false) +
+      f('reportDays', '完成后出报告天数（可留空）', 'number', '', false) +
+      f('reportPlan', '报告计划日（优先）', 'date', '', false) +
       optional('report', '报告链接或位置');
   if (type === 'doc')
     html +=
       f('domain', '领域') +
-      f('required', '必选性', ['必选', '可选']) +
       f('method', '处理方式', ['新建', '复用']) +
-      f('tag', '属性', ['常规', '关键', '安全']) +
-      optional('archive', '归档链接或位置');
+      field('tag', '属性', docTags(x).join(' + '), ['常规', '关键', '安全', '关键 + 安全']) +
+      optional('archive', '实际归档链接或位置');
   if (type === 'test' || type === 'doc') html += f('review', '评审状态', ['待评审', '评审中', '已通过', '已退回']);
   if (type === 'doc') {
+    if (row) below += guideInfo(type, x);
     const node = x.id && data.activities.find((a) => a.docId === x.id);
     html += field('start', '上图开始日（可选）', node?.start, 'date', '', !!node);
     below +=
@@ -236,7 +264,7 @@ function recordEditor(type, row) {
     if (type !== 'doc') html += optional('domain', '责任领域（默认沿用泳道或业务类型）');
     html +=
       optional('baseline', '基线值与单位') +
-      optional('reviewOrg', '评审组织') +
+      optional('reviewOrg', type === 'doc' ? '最低评审组织' : '评审组织') +
       optional('acceptance', '验收要求');
     if (source) below += `<p class="hint">最近配置 · ${esc(originLabel(source))}</p>`;
   }
@@ -245,7 +273,6 @@ function recordEditor(type, row) {
       f('number', '问题单号') +
       f('domain', '领域') +
       f('severity', '严重程度', ['一般', '严重', '致命', '提示']) +
-      f('di', 'DI 值', 'number', 'step="any"') +
       f('status', '状态', ['打开', '处理中', '关闭']);
   const dueLabel = { material: '需求日期', batch: '计划验收日期', issue: '计划关单日期' }[type] || '计划完成日期';
   const form = `
@@ -258,7 +285,7 @@ function recordEditor(type, row) {
     ${row?.flow ? flowInfo(row) : ''}
     <div class="form-grid">
       ${f('name', '名称')}
-      ${!x.source ? f('gate', '所属节点', gateLabels()) : ''}
+      ${!x.source ? f('gate', x.reviewPoints ? '主评审点' : '所属节点', x.reviewPoints || gateLabels()) : ''}
       ${f('role', '责任角色与人员', ownerOptions())}${html}
       ${f('due', dueLabel, 'date')}
       ${f('notes', type === 'issue' ? '根因、措施与进展' : '备注', 'textarea', '', false)}
@@ -276,6 +303,8 @@ function recordEditor(type, row) {
   function syncFields(event) {
     const v = values(formEl);
     const show = {
+      condition: v.required === '条件必选',
+      yield: Workflow.certification(v),
       samples: v.phase === 'SIT',
       setup: v.process === 'setup',
       parts: v.route === '任务令调料',
@@ -340,6 +369,8 @@ function editAction(action, id) {
       break;
     }
     case 'delete': {
+      if (row.type === 'doc' && sourceActivities(row.id).length)
+        return alert('已有活动将此交付件列为输出，请先在项目配置中调整产出关系。');
       const linked = row.type === 'doc' && data.activities.find((a) => a.docId === row.id);
       if (linked && data.activities.some((a) => a.deps.includes(linked.id)))
         return alert('此交付件还有后续依赖，请先调整连线。');
@@ -373,6 +404,24 @@ function submitDrawer(form) {
     x.transit = Math.max(0, x.transit - updated.qty);
   }
   if (action === 'record') {
+    if (type === 'activity' || type === 'doc') {
+      const old = model.objects.get(type + ':' + id)?.item;
+      if (updated.required !== '条件必选' || (updated.applicability === '待确认' && !old?.applicability))
+        delete updated.applicability;
+      if (type === 'activity' && !old?.required && updated.required === '必选') delete updated.required;
+      if (type === 'doc') {
+        const both = updated.tag === '关键 + 安全';
+        if (both || old?.key !== undefined || old?.safety !== undefined) {
+          updated.key = both || updated.tag === '关键';
+          updated.safety = both || updated.tag === '安全';
+          if (both) updated.tag = '关键';
+        }
+        if (data.doc.some((d) => d.id !== id && d.name === updated.name &&
+            (old?.reviewPoints || [updated.gate]).some((p) => Engine.atGate(d, p))))
+          return alert('同名交付件的评审点重叠，请核对已有记录。');
+      }
+    }
+    if (type === 'issue' && id) delete model.objects.get(type + ':' + id).item.di;
     if (type === 'batch') {
       if (updated.qualified > updated.produced) return alert('合格数不能超过已生产数量。');
       if (id && data.test.some((t) => t.orderId === id && t.gate !== updated.gate))
@@ -457,7 +506,11 @@ function submitDrawer(form) {
     }
     if (type === 'test' && updated.passed + updated.failed > updated.total)
       return alert('通过与未通过数量之和不能超过用例总数。');
-    if (id) Object.assign(model.objects.get(type + ':' + id).item, updated);
+    if (id) {
+      const item = model.objects.get(type + ':' + id).item;
+      Object.assign(item, updated);
+      if (item.required !== '条件必选') delete item.applicability;
+    }
     else {
       const list = type === 'activity' ? data.activities : data[type];
       list.push({ ...updated, id: updated.id || crypto.randomUUID() });
@@ -472,7 +525,7 @@ function saveSettings(form) {
   const gates = data.gates.map((g, i) => ({
     ...g,
     name: v['stage' + i],
-    reviewOrg: v['org' + i],
+    diTarget: v['target' + i],
     plan: v['plan' + i],
     actual: v['actual' + i],
   }));
@@ -487,14 +540,13 @@ function saveSettings(form) {
       if (review.exceptions.length && !review.riskOnly)
         return alert(g.id + ' 还有其他未就绪项，请先核实准入条件。');
       if (review.riskOnly && !confirm(g.id + ' 仍有长周期项目未完成。确认评审已同意 GO WITH RISK？')) return;
-      if (review.pending.length && !confirm(g.id + ' 仍有未就绪项。确认仅登记已发生的过点事实？')) return;
+      if ((review.pending.length || model.gates[i].conditions.length) &&
+          !confirm(g.id + ' 仍有未就绪项或条件项待确认。确认仅登记已发生的过点事实？')) return;
     }
   }
   data.gates = gates;
   const enabled = new FormData(form).getAll('rules');
   data.disabledRules = Object.keys(Engine.ruleLabels).filter((key) => !enabled.includes(key));
   data.project = { name: v.name, type: v.type, strategy: v.strategy, demo: form.elements.demo.checked };
-  for (const k of Object.keys(data.rules)) data.rules[k] = v[k];
-  data.rules.reportDays = v.reportDays;
-  save('设置已保存，预警已重算');
+  save('项目配置已保存，预警已重算');
 }

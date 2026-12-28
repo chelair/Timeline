@@ -24,12 +24,16 @@ const ActivityIO = (() => {
       lanes: labels(lanes),
       roles: labels(project.roles),
       unassignedRoles: Object.keys(project.roles).filter((k) => !project.roles[k][1]),
-      deliverables: project.doc.map(({ id, name, gate, role }) => ({ id, name, gate, role })),
+      deliverables: project.doc.map(({ id, name, gate, role, due, reviewPoints }) => ({
+        id, name, gate, role, due, reviewPoints: reviewPoints?.slice(),
+      })),
       activities: project.activities.map((a) => ({
         id: a.id,
         name: a.name,
         gate: a.gate,
         role: a.role,
+        participants: a.participants?.slice(),
+        outputs: a.outputs?.slice(),
         lane: a.lane,
         start: a.start,
         due: a.due,
@@ -65,12 +69,13 @@ const ActivityIO = (() => {
           throw Error(id + ' 与现有角色或责任人冲突');
         if (!person || assigned === person) continue;
       }
-      copy.roles[id] = [label, person || ''];
+      copy.roles[id] = [label, person || '', ...(copy.roles[id]?.slice(2) || [])];
       (copy.network.roleSources ??= {})[id] = { ...origin, ref };
       changes.push({ id, name: label, ref, detail: '责任人 · ' + (person || '待分配') });
     }
     for (const r of deliverables) {
-      only(r, ['id', 'name', 'gate', 'role', 'domain', 'due', 'required', 'tag', 'method', 'ref']);
+      only(r, ['id', 'name', 'gate', 'role', 'domain', 'due', 'required', 'tag', 'method', 'ref',
+        'reviewOrg', ...ProjectPlan.guideFields.deliverables.split(' ')]);
       const { ref, ...fields } = r;
       const { id, name, gate, role, domain, due, required, tag, method } = fields;
       if (
@@ -79,23 +84,25 @@ const ActivityIO = (() => {
         !date(due) ||
         !copy.gates.some((g) => g.id === gate) ||
         !Object.hasOwn(copy.roles, role) ||
-        !['必选', '可选'].includes(required) ||
+        !ProjectPlan.requiredValues.includes(required) ||
+        (fields.reviewOrg !== undefined && typeof fields.reviewOrg !== 'string') ||
         !['常规', '关键', '安全'].includes(tag) ||
         !['新建', '复用'].includes(method)
       )
         throw Error(id + ' 请核对交付件字段、日期与角色');
       const prev = copy.doc.find((x) => x.id === id || (x.name === name && x.gate === gate));
       if (prev) {
-        if (Object.keys(fields).some((k) => prev[k] !== fields[k]))
+        if (Object.keys(fields).some((k) => JSON.stringify(prev[k]) !== JSON.stringify(fields[k])))
           throw Error(id + ' 与已有交付件冲突，请核对映射');
         continue;
       }
-      copy.doc.push({ ...fields, origin: { ...origin, ref }, review: '待评审', archive: '', notes: '' });
+      copy.doc.push({ ...structuredClone(fields), origin: { ...origin, ref }, review: '待评审', archive: '', notes: '' });
       changes.push({
         id,
         name,
         ref,
-        detail: [gate, domain, required, tag, method, copy.roles[role][0], due].join(' · '),
+        detail: [gate, domain, required, tag, method, copy.roles[role][0], due, fields.reviewOrg].filter(Boolean).join(' · ') +
+          '\n' + ProjectPlan.guideDetail('deliverables', fields),
       });
     }
     return roles.length + deliverables.length;
@@ -162,8 +169,10 @@ const ActivityIO = (() => {
         const { name, gate, lane, role, start, due, deps } = row;
         const base = copy.network.initial.find((a) => a.id === id);
         if (!text(name) || !Array.isArray(deps)) throw Error(id + ' 请明确名称和前置列表，未知前置不可猜测');
-        only(row, ['id', 'name', 'deps', 'ref', 'gate', 'lane', 'role', 'start', 'due', 'process', 'setupLine']);
+        const extra = ['reviewOrg', 'domain', ...ProjectPlan.guideFields.activities.split(' ')];
+        only(row, ['id', 'name', 'deps', 'ref', 'gate', 'lane', 'role', 'start', 'due', 'process', 'setupLine', ...extra]);
         if (
+          ['domain', 'reviewOrg'].some((k) => row[k] !== undefined && typeof row[k] !== 'string') ||
           (row.process !== undefined && !['regular', 'setup'].includes(row.process)) ||
           (row.setupLine !== undefined && (row.process !== 'setup' || !text(row.setupLine)))
         )
@@ -188,6 +197,7 @@ const ActivityIO = (() => {
           throw Error(id + ' 需要映射到有效的节点、泳道和角色');
         if (!date(start) || !date(due) || start > due) throw Error(id + ' 需要确认开始和完成日期');
         const activity = { id, name, gate, lane, role, start, due, deps: [...deps], progress: 0, notes: '' };
+        for (const k of extra) if (row[k] !== undefined) activity[k] = structuredClone(row[k]);
         if (row.process === 'setup') Object.assign(activity, { process: 'setup', setupLine: row.setupLine || '' });
         copy.activities.push(activity);
         Dependencies.record(copy, activity, origin);
@@ -208,7 +218,8 @@ const ActivityIO = (() => {
             due +
             ' · 前置 ' +
             (deps.join('、') || '无') +
-            (activity.process === 'setup' ? ' · 产线调试 ' + (activity.setupLine || '通用') : ''),
+            (activity.process === 'setup' ? ' · 产线调试 ' + (activity.setupLine || '通用') : '') +
+            [row.domain, row.reviewOrg, ProjectPlan.guideDetail('activities', row)].filter(Boolean).map((s) => '\n' + s).join(''),
         });
       } else {
         only(row, ['id', 'ref', 'summary', 'progress']);
@@ -234,6 +245,11 @@ const ActivityIO = (() => {
       }
     }
     Dependencies.check(copy.activities);
+    if (kind === 'guide') {
+      ProjectPlan.validateGuideLinks(copy);
+      Dependencies.check(copy.network.initial);
+      if (changes.length) copy.network.planVersion = crypto.randomUUID();
+    }
     return { project: copy, changes, skipped: rows.length + extras - changes.length };
   }
   return { format, kinds, chapters, catalog, preview };

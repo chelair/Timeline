@@ -2,14 +2,21 @@
 const ProjectPlan = (() => {
   const format = 'pack-plan/1';
   const common = 'name gate role due baseline acceptance reviewOrg domain';
+  const guideFields = {
+    activities: 'required applicability participants description inputs outputs outputTexts reviewOrgs guideMeta',
+    deliverables: 'applicability reviewPoints key safety keyNote safetyNote targetArchive docType classification language c9x',
+  };
+  const metaLabels = {
+    process: '流程', standards: '规范 / 标准', operationGuide: '操作指导', template: '模板',
+    checklist: '检查表', targetArchive: '目标归档位置', c9x: '适用说明', sourceRef: '原文位置',
+  };
   const fields = {
-    roles: 'label person',
-    gates: 'name plan reviewOrg',
-    activities: common + ' lane start deps source process setupLine',
+    roles: 'label domain person second third',
+    gates: 'name plan diTarget',
+    activities: common + ' lane start deps source process setupLine ' + guideFields.activities,
     batches: common + ' line purpose bom qty minYield',
-    tests: common + ' phase category samples total riskClass orderId reportPlan',
-    deliverables: common + ' required tag method start deps',
-    rules: 'lead gateLead minYield maxDI reportDays',
+    tests: common + ' phase category samples total riskClass orderId reportPlan reportDays',
+    deliverables: common + ' required tag method start deps ' + guideFields.deliverables,
   };
   const tables = {
     activities: 'activities',
@@ -25,7 +32,6 @@ const ProjectPlan = (() => {
     batches: '生产任务',
     tests: '测试组',
     deliverables: '交付件',
-    rules: '项目阈值',
   };
   const labelsByKey = {
     name: '名称',
@@ -58,11 +64,29 @@ const ProjectPlan = (() => {
     reportPlan: '报告计划',
     domain: '领域',
     required: '必选性',
+    applicability: '条件适用性',
+    participants: '参与角色',
+    description: '活动描述',
+    inputs: '输入',
+    outputs: '输出交付件 ID',
+    outputTexts: '输出原文',
+    reviewOrgs: '评审组织清单',
+    guideMeta: '指导书',
+    reviewPoints: '评审点',
+    key: '关键',
+    safety: '储能安全',
+    keyNote: '关键标记原文',
+    safetyNote: '安全标记原文',
+    targetArchive: '目标归档位置',
+    docType: '交付件类型',
+    classification: '密级',
+    language: '语言',
+    c9x: '适用说明',
     tag: '属性',
     method: '方式',
-    lead: '临期天数',
-    gateLead: '过点预警天数',
-    maxDI: 'DI 上限',
+    diTarget: 'DI 预警目标',
+    second: '第二责任人',
+    third: '第三责任人',
     reportDays: '报告周期',
   };
   const validId = (id) => typeof id === 'string' && /^[\w-]+$/.test(id) && !Object.hasOwn(Object.prototype, id);
@@ -76,7 +100,16 @@ const ProjectPlan = (() => {
     for (const k of Object.keys(row)) if (!allowed.includes(k)) throw Error('配置不允许写入字段「' + k + '」');
   }
   function rows(p) {
-    const result = { roles: Object.entries(p.roles).map(([id, [label, person]]) => ({ id, label, person })) };
+    const result = {
+      roles: Object.entries(p.roles).map(([id, [label, person, second = '', third = '', domain = '']]) => ({
+        id,
+        label,
+        person,
+        second,
+        third,
+        domain,
+      })),
+    };
     const linked = new Map(p.activities.filter((a) => a.docId).map((a) => [a.docId, a]));
     for (const [section, key] of Object.entries(tables)) {
       result[section] = p[key]
@@ -89,7 +122,7 @@ const ProjectPlan = (() => {
           return row;
         });
     }
-    result.rules = [{ id: 'project', ...p.rules }];
+    for (const g of result.gates) g.diTarget ??= 15;
     return result;
   }
   const version = (p) => p.network.planVersion || p.network.projectId;
@@ -133,28 +166,59 @@ const ProjectPlan = (() => {
     } else Object.assign(node, meta, { start: start ?? node.start, deps: deps ?? node.deps });
     if (node.start > node.due) throw Error(doc.id + ' 开始日期晚于交付日期');
   }
-  const numeric = ['qty', 'samples', 'total', 'lead', 'gateLead', 'minYield', 'maxDI', 'reportDays'];
+  const numeric = ['qty', 'samples', 'total', 'minYield', 'diTarget', 'reportDays'];
+  const arrays = ['participants', 'inputs', 'outputs', 'outputTexts', 'reviewOrgs', 'reviewPoints'];
+  const requiredValues = ['必选', '条件必选', '可选'];
+  // 配置、指导书增量和备份使用同一份扩展字段约束。outputs 只保存已确认的交付件 ID。
+  function validateGuide(section, row) {
+    const bad = (k) => { throw Error(row.id + ' 请核对' + (labelsByKey[k] || k)); };
+    if (row.required !== undefined && !requiredValues.includes(row.required)) bad('required');
+    if (row.applicability !== undefined && !['待确认', '适用', '不适用'].includes(row.applicability)) bad('applicability');
+    if (row.applicability !== undefined && row.required !== '条件必选') bad('applicability');
+    for (const k of guideFields[section].split(' ')) {
+      const v = row[k];
+      if (v === undefined) continue;
+      if (arrays.includes(k)) {
+        if (!Array.isArray(v) || !v.every(text) || new Set(v).size !== v.length) bad(k);
+        if (k === 'reviewPoints' && !v.includes(row.gate)) bad(k);
+      } else if (k === 'guideMeta') {
+        if (!v || typeof v !== 'object' || Array.isArray(v) || Object.values(v).some((x) => typeof x !== 'string'))
+          bad(k);
+        only(v, Object.keys(metaLabels));
+      } else if (typeof v !== (['key', 'safety'].includes(k) ? 'boolean' : 'string')) bad(k);
+    }
+  }
+  function guideDetail(section, row) {
+    return guideFields[section].split(' ').filter((k) => row[k] !== undefined)
+      .map((k) => labelsByKey[k] + ' ' + show(row[k])).join('\n');
+  }
+  function show(v) {
+    if (Array.isArray(v)) return v.join('、') || '无';
+    if (v && typeof v === 'object')
+      return Object.entries(v).map(([k, s]) => metaLabels[k] + ' ' + s).join(' · ');
+    if (typeof v === 'boolean') return v ? '是' : '否';
+    return v == null || v === '' ? '未填' : String(v);
+  }
   function validateRow(section, row) {
     const bad = (msg) => {
       throw Error(titles[section] + ' ' + row.id + ' · ' + msg);
     };
     for (const key of fields[section].split(' ')) {
       const value = row[key];
-      if (value === undefined) continue;
+      if (value === undefined || guideFields[section]?.split(' ').includes(key)) continue;
       if (key === 'deps') {
         if (!Array.isArray(value) || value.some((id) => !validId(id))) bad('前置须使用活动 ID 数组');
       } else if (numeric.includes(key)) {
-        if (value === null && key === 'minYield' && section === 'batches') continue;
+        if (value === null && ['minYield', 'reportDays'].includes(key)) continue;
         if (
           !Number.isFinite(value) ||
           value < 0 ||
-          (!['minYield', 'maxDI'].includes(key) && !Number.isInteger(value)) ||
+          (!['minYield', 'diTarget'].includes(key) && !Number.isInteger(value)) ||
           (key === 'minYield' && value > 100)
         )
           bad('请核对数值 ' + key);
       } else if (typeof value !== 'string') bad('请填写文本 ' + key);
     }
-    if (section === 'rules') return;
     if (section === 'roles') {
       if (!text(row.label)) bad('缺少角色名');
       return;
@@ -175,7 +239,7 @@ const ProjectPlan = (() => {
     if (section === 'deliverables') {
       if (
         !text(row.domain) ||
-        !['必选', '可选'].includes(row.required) ||
+        !requiredValues.includes(row.required) ||
         !['常规', '关键', '安全'].includes(row.tag) ||
         !['新建', '复用'].includes(row.method)
       )
@@ -197,7 +261,29 @@ const ProjectPlan = (() => {
         bad('过点约束无效');
     }
   }
+  const points = (x) => x.reviewPoints || [x.gate];
+  function validateGuideLinks(p) {
+    const names = new Map();
+    for (const d of p.doc) {
+      validateGuide('deliverables', d);
+      for (const point of points(d)) {
+        if (!p.gates.some((g) => g.id === point)) throw Error(d.id + ' 未知评审点 ' + point);
+        const key = point + ':' + d.name;
+        if (names.has(key) && (d.reviewPoints || names.get(key).reviewPoints))
+          throw Error(point + ' 同名交付件评审点重叠，请核对 ' + d.id + ' 和 ' + names.get(key).id);
+        names.set(key, d);
+      }
+    }
+    for (const a of p.activities) {
+      validateGuide('activities', a);
+      for (const id of a.participants || [])
+        if (!Object.hasOwn(p.roles, id)) throw Error(a.id + ' 未知参与角色 ' + id);
+      for (const id of a.outputs || [])
+        if (!p.doc.some((d) => d.id === id)) throw Error(a.id + ' 未知输出交付件 ' + id);
+    }
+  }
   function validateLinks(p) {
+    validateGuideLinks(p);
     for (const [i, g] of p.gates.entries())
       if (i && p.gates[i - 1].plan >= g.plan) throw Error(g.id + ' 里程碑日期必须依次递增');
     for (const x of [...p.activities, ...p.doc, ...p.batch, ...p.test]) {
@@ -219,14 +305,8 @@ const ProjectPlan = (() => {
   function apply(p, section, row, origin) {
     const id = row.id;
     if (section === 'roles') {
-      p.roles[id] = [row.label, row.person || ''];
+      p.roles[id] = [row.label, row.person || '', row.second || '', row.third || '', row.domain || ''];
       (p.network.roleSources ??= {})[id] = origin;
-      return;
-    }
-    if (section === 'rules') {
-      if (id !== 'project') throw Error('规则 ID 须为 project');
-      const { id: unused, ...rules } = row;
-      Object.assign(p.rules, rules);
       return;
     }
     const list = p[tables[section]];
@@ -256,6 +336,7 @@ const ProjectPlan = (() => {
       tests: { passed: 0, failed: 0, review: '待评审', report: '' },
     };
     const record = current || { notes: '', ...defaults[section] };
+    if (row.required !== '条件必选') delete record.applicability;
     if (section === 'deliverables') {
       const { start, deps, ...attrs } = row;
       Object.assign(record, attrs);
@@ -276,7 +357,6 @@ const ProjectPlan = (() => {
     const p = structuredClone(project);
     const changes = [];
     let skipped = 0;
-    const show = (v) => (Array.isArray(v) ? v.join('、') || '无' : v == null || v === '' ? '未填' : String(v));
     for (const section of Object.keys(fields)) {
       if (packet[section] === undefined) continue;
       if (!Array.isArray(packet[section])) throw Error(section + ' 须为数组');
@@ -289,6 +369,9 @@ const ProjectPlan = (() => {
         seen.add(id);
         const old = original[section].find((x) => x.id === id);
         const row = { ...old, ...structuredClone(patch), id };
+        if (section === 'activities' && patch.guideMeta && old?.guideMeta && !Array.isArray(patch.guideMeta) &&
+            typeof patch.guideMeta === 'object') row.guideMeta = { ...old.guideMeta, ...patch.guideMeta };
+        if (row.required !== '条件必选' && patch.applicability === undefined) delete row.applicability;
         const diff = keys.filter((k) => JSON.stringify(old?.[k]) !== JSON.stringify(row[k]));
         if (old && !diff.length) {
           skipped++;
@@ -320,5 +403,6 @@ const ProjectPlan = (() => {
     }
     return { project: p, changes, skipped };
   }
-  return { format, rows, signature, export: exportPlan, preview, syncDoc, validateLinks };
+  return { format, rows, signature, export: exportPlan, preview, syncDoc, validateLinks, validateGuideLinks,
+    guideFields, guideDetail, metaLabels, requiredValues, points };
 })();

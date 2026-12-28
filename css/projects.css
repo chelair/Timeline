@@ -216,3 +216,39 @@
     gap: 15px;
   }
 }
+
+.merged-settings {
+  padding: 16px;
+  background: var(--soft);
+}
+.merged-settings td {
+  min-width: 0;
+}
+.merged-settings td:nth-child(6) input[type='number'] {
+  min-width: 70px;
+  width: 86px;
+}
+.guide-info {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  gap: 10px 14px;
+  margin: 10px 0 18px;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--soft);
+  line-height: 1.65;
+}
+.guide-info dt {
+  color: var(--muted);
+}
+.guide-info dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.guide-info .link {
+  display: flex;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

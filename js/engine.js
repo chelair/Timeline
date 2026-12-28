@@ -13,6 +13,9 @@ const Engine = (() => {
   };
   const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
   const key = (type, id) => type + ':' + id;
+  const atGate = (x, id) => x.reviewPoints ? x.reviewPoints.includes(id) : x.gate === id;
+  const required = (x) => x.required !== '可选' && (x.required !== '条件必选' || x.applicability === '适用');
+  const undecided = (x) => x.required === '条件必选' && (!x.applicability || x.applicability === '待确认');
   const checks = {
     material: (x) => x.stock >= x.qty && x.sourcing === '已定点' && x.code === '已编码',
     batch: (x) => x.status === '已完成' && x.produced >= x.qty && !['待 MRR', 'MRR 评审中'].includes(x.cert),
@@ -41,7 +44,8 @@ const Engine = (() => {
   }
 
   function compute(data, today = Calendar.today()) {
-    const { rules } = data;
+    const nearDays = 3,
+      reviewDays = 7;
     const enabled = (group) => !data.disabledRules.includes(group);
     const left = (day) => Calendar.days(today, day);
     const gates = data.gates.map((g) => ({ ...g, days: left(g.plan) }));
@@ -86,9 +90,9 @@ const Engine = (() => {
     }
     const acts = data.activities.map((item) => {
       const related = item.source
-        ? groups[item.source].filter((r) => r.gate === item.gate && (!item.docId || item.docId === r.id))
+        ? groups[item.source].filter((r) => atGate(r.item, item.gate) && (!item.docId || item.docId === r.id))
         : [];
-      const children = item.docId ? related : related.filter((r) => r.item.required !== '可选');
+      const children = item.docId ? related : related.filter((r) => required(r.item));
       const done = item.source ? related.length > 0 && children.every((x) => x.done) : item.progress === 100;
       const sum = (key) => children.reduce((n, c) => n + c.item[key], 0);
       let percent = item.source
@@ -109,6 +113,7 @@ const Engine = (() => {
         type: 'activity',
         item,
         children,
+        excludedOnly: !!related.length && !children.length,
         done,
         percent,
         measure,
@@ -124,19 +129,18 @@ const Engine = (() => {
       return related;
     }
     const leaves = [...objects.values()].filter((o) => !o.item.source);
-    const rolledUp = new Set(acts.flatMap((a) => a.children));
-    // 上图的交付件只呈现一张明细卡，已有节点汇总时不能再计一次准入。
-    for (const a of acts.filter((a) => a.item.docId)) {
-      if (
-        a.children[0]?.item.required === '可选' ||
-        acts.some((r) => r.item.source === 'doc' && !r.item.docId && r.gate === a.gate)
-      )
-        rolledUp.add(a);
-    }
+    // 各 TR 单独汇总。同一交付件只计一次，优先使用阶段汇总，其次是上图节点，最后是清单明细。
+    const details = Object.values(groups).flat();
     for (const gate of gates) {
-      gate.entries = [...objects.values()].filter(
-        (r) => r.gate === gate.id && !rolledUp.has(r) && r.item.required !== '可选'
-      );
+      const here = [...details, ...acts].filter((r) => atGate(r.item, gate.id));
+      gate.conditions = here.filter((r) => !r.item.docId && undecided(r.item));
+      const eligible = here.filter((r) => !r.excludedOnly && required(r.item.docId ? r.children[0].item : r.item));
+      const rolledUp = new Set(eligible.filter((r) => !r.item.docId).flatMap((r) => r.children || []));
+      for (const r of eligible.filter((r) => r.item.docId)) {
+        const doc = r.children[0];
+        rolledUp.add(rolledUp.has(doc) ? r : doc);
+      }
+      gate.entries = eligible.filter((r) => !rolledUp.has(r));
       gate.ready = gate.entries.filter((x) => x.done).length;
       gate.percent = pct(gate.ready, gate.entries.length);
       gate.review = Workflow.review(gate, groups);
@@ -174,8 +178,15 @@ const Engine = (() => {
     for (const row of leaves) {
       const { type, item: x, done, days } = row;
       const warn = (...args) => flag(row, ...args);
-      const target = x.minYield ?? rules.minYield;
-      if (enabled(type) && type === 'batch' && x.yieldRate != null && x.yieldRate < target)
+      const target = x.minYield;
+      if (
+        enabled(type) &&
+        type === 'batch' &&
+        Workflow.certification(x) &&
+        target != null &&
+        x.yieldRate != null &&
+        x.yieldRate < target
+      )
         warn(
           2,
           '直通率 ' + x.yieldRate + '%，低于目标 ' + target + '%',
@@ -189,7 +200,7 @@ const Engine = (() => {
             '承诺交期晚于需求 ' + Calendar.days(x.due, x.promise) + ' 天',
             '协调供应商分批发货，确认缺口与试制排产。'
           );
-        if (days <= rules.lead && x.stock + x.transit < x.qty)
+        if (days <= nearDays && x.stock + x.transit < x.qty)
           warn(2, '库存及在途仍缺 ' + (x.qty - x.stock - x.transit) + ' 件', '核对备料与供应商产能，补齐缺口。');
         if (x.sourcing !== '已定点' || x.code !== '已编码')
           warn(2, '定点或编码尚未完成', '跟进招标、Sourcing 与编码进度。');
@@ -202,16 +213,16 @@ const Engine = (() => {
           const blocked = row.flow.reasons.some((r) =>
             ['仓库缺料', '已被其他任务令占用', '产线占用', '上游未就绪'].includes(r)
           );
-          if (blocked || days <= rules.lead)
+          if (blocked || days <= nearDays)
             warn(2, '开工待处理 · ' + row.flow.reasons.join('、'), '核实本次任务令的物料、产线调试与资源情况。');
         }
         if (type === 'test') {
           const flow = row.flow;
           if (Workflow.retest(x)) warn(3, '高风险测试尚未回归通过', '补充回归结论，此项不可报备放行。');
           else if (x.failed) warn(3, x.failed + ' 项用例未通过', '关联问题单，落实整改并安排复测。');
-          if (flow.sample && !flow.enough && !x.passed && days <= rules.lead)
+          if (flow.sample && !flow.enough && !x.passed && days <= nearDays)
             warn(2, flow.sample, '核对来源任务令和合格样机数量。');
-          if (flow.completed && !x.report && flow.reportDue && left(flow.reportDue) <= rules.lead)
+          if (flow.completed && !x.report && flow.reportDue && left(flow.reportDue) <= nearDays)
             warn(
               left(flow.reportDue) < 0 ? 3 : 2,
               '报告目标日 ' + flow.reportDue + '，尚未出具',
@@ -225,7 +236,7 @@ const Engine = (() => {
       }
       if (!enabled('time')) continue;
       if (days < 0) warn(3, '已逾期 ' + -days + ' 天', '确认阻塞原因并更新关闭计划。');
-      else if (days <= rules.lead) {
+      else if (days <= nearDays) {
         const action =
           {
             material: '确认在途物料签收时间并登记到货。',
@@ -234,7 +245,7 @@ const Engine = (() => {
             batch: '确认产线资源与任务产出。',
           }[type] || '确认责任人与剩余工作，按期更新进展。';
         warn(
-          days === 0 || (type === 'doc' && x.required === '必选') ? 2 : 1,
+          days === 0 || (type === 'doc' && required(x)) ? 2 : 1,
           (days ? days + ' 天后到期' : '今日到期') + '，' + row.status,
           action
         );
@@ -244,7 +255,7 @@ const Engine = (() => {
     for (const row of acts) {
       if (row.item.source) {
         row.level = Math.max(0, ...row.children.map((c) => c.level));
-        if (enabled('time') && !row.done && row.days <= rules.lead && !row.level)
+        if (enabled('time') && !row.done && row.days <= nearDays && !row.level)
           flag(row, row.days < 0 ? 3 : 1, '计划期内仍有明细未就绪', '核对本阶段记录和计划日期。');
       }
       if (row.done || !enabled('dependency')) continue;
@@ -260,7 +271,7 @@ const Engine = (() => {
           continue;
         }
         // 分批启动后允许部分重叠，尚未启动的任务按最晚输入日倒排。
-        if (row.status === '待启动' && (left(row.item.start) <= rules.lead || dep.due > row.item.start))
+        if (row.status === '待启动' && (left(row.item.start) <= nearDays || dep.due > row.item.start))
           flag(
             row,
             left(row.item.start) <= 0 ? 3 : 2,
@@ -270,15 +281,21 @@ const Engine = (() => {
       }
     }
     for (const gate of gates) {
+      gate.di = Workflow.di(groups.issue.filter((r) => r.gate === gate.id && !r.done));
+      gate.diTarget ??= 15;
       if (gate.actual) continue;
       const open = gate.entries.filter((e) => !e.done);
-      const di = groups.issue.filter((r) => r.gate === gate.id && !r.done).reduce((s, r) => s + r.item.di, 0);
-      if (enabled('issue') && di > rules.maxDI)
-        flag(gate.row, 2, '未关闭 DI ' + di + '，超出目标 ' + rules.maxDI, '优先解决高 DI 问题。');
+      if (enabled('issue') && gate.di >= gate.diTarget)
+        flag(
+          gate.row,
+          2,
+          '未关闭 DI ' + gate.di + '，达到预警目标 ' + gate.diTarget,
+          '核对未关闭问题，DI 仅用于预警。'
+        );
       if (!enabled('gate')) continue;
       const late = open.flatMap((e) => [e, ...(e.children || [])]).find((r) => !r.done && r.due > gate.plan);
       if (late) flag(gate.row, 3, '「' + late.name + '」计划晚于过点日期', '核对活动排期与评审计划。');
-      if (gate.days < 0 || (gate.days <= rules.gateLead && open.length))
+      if (gate.days < 0 || (gate.days <= reviewDays && open.length))
         flag(
           gate.row,
           gate.days <= 0 ? 3 : 2,
@@ -326,5 +343,5 @@ const Engine = (() => {
     }
     return model;
   }
-  return { compute, reconcile, pct, types, ruleLabels };
+  return { compute, reconcile, pct, types, ruleLabels, atGate, required, undecided };
 })();

@@ -12,8 +12,12 @@ const ui = {
 };
 
 function render() {
+  if (['settings', 'gates'].includes(ui.page)) {
+    ui.page = 'plan';
+    ui.filters = { section: 'gates' };
+  }
   if (!Object.hasOwn(pages, ui.page)) ui.page = 'overview';
-  const views = { overview, timeline, alerts: alertsView, settings: settingsView, plan: planView };
+  const views = { overview, timeline, alerts: alertsView, plan: planView };
   root.innerHTML = shell((views[ui.page] || domainView)());
   if (ui.page === 'timeline') ui.board ? Board.bind() : bindTimeline();
 }
@@ -87,6 +91,7 @@ window.addEventListener('hashchange', () => {
   if (data) navigate(location.hash.slice(1));
 });
 function go(page, filters = {}) {
+  if (page === 'plan' && filters.section === 'gates') page = 'gates';
   if (location.hash !== '#' + page) history.pushState(null, '', '#' + page);
   navigate(page, filters);
 }

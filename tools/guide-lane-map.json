@@ -1,0 +1,22 @@
+{
+  "names": {
+    "PACK开工会": "manage",
+    "新器件Sourcing": "material",
+    "PACK系统设计方案": "design",
+    "小批量产线试制": "batch"
+  },
+  "roles": {
+    "test": "test",
+    "sec_test_mgr": "test",
+    "pm": "manage"
+  },
+  "categories": {
+    "物料齐套": "material",
+    "制造与试制": "batch",
+    "测试验证": "test",
+    "交付件": "doc",
+    "设计开发": "design",
+    "项目管理": "manage",
+    "上下游协同": "partner"
+  }
+}

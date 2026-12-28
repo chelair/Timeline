@@ -66,4 +66,4 @@ if ($preview.previewId -and $preview.changes.Count) {
 - `revision` 在资料包中是来源文件的版本字符串。接口响应中的 `revision` 是数据库的整数版本，随每次保存增加。`baseVersion` 是配置快照标识，用于拒绝重写较新的计划。
 - 新建项目、日常实绩登记、验收、整份备份还原与历史下载在本机页面完成。Agent 接口只提供清单、计划、目录和受约束的增量写入。
 - 页面空闲且可见时每 8 秒核对版本，回到窗口时也会核对。正在填写表单时保留输入；保存遇到版本冲突可先导出副本，再加载最新版本并核对差异。
-- 本机 SQLite 位于 `%LOCALAPPDATA%\PACK-Timeline\projects.sqlite`。每个项目保留最近 30 个版本。在“项目设置 → 版本历史”中下载所需版本，通过“导入项目备份”恢复。原文件入口 `index.html` 使用独立的浏览器存储。
+- 本机 SQLite 位于 `%LOCALAPPDATA%\PACK-Timeline\projects.sqlite`。每个项目保留最近 30 个版本。在“项目配置 → TR 过点计划 → 版本历史”中下载所需版本，通过“导入项目备份”恢复。原文件入口 `index.html` 使用独立的浏览器存储。
