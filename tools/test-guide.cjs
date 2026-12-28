@@ -281,3 +281,51 @@ test('内存库仅在确认提交后写入，重复提交返回 409', async () =
     assert.equal((await (await call(url + '/plan')).json()).activities.find((r) => r.id === a.id).outputs[0], doc.id);
   } finally { server.close(); }
 });
+
+test('项目接手按 TR 顺序默认完成，保留明细和后续手动进度，报告不能设置接手状态', () => {
+  const old = { ...project, gates: project.gates.map((g) => ({ ...g, actual: '' })) };
+  const handover = { passedThrough: 'TR3', ref };
+  const incoming = { ...packet, handover };
+  const result = core.preview(old, incoming);
+  const p = result.project;
+  assert(!old.network.handover && !old.activities.some((x) => x.id === a.id));
+  assert.match(result.changes[0].detail, /默认完成 2 项/);
+  assert.equal(core.reconcile(p).next.id, 'TR4');
+  assert(p.gates.every((g) => !g.actual));
+  assert.equal(p.doc.at(-1).review, '待评审');
+  assert.equal(p.doc.at(-1).archive, '');
+  const report = { ...header, format: packet.format, kind: 'weekly', rows: [{ id: a.id, progress: 0, summary: '重开', ref }] };
+  assert.throws(() => core.preview(p, { ...report, handover }), /不允许/);
+  const revised = core.preview(p, report).project;
+  const replay = core.preview(revised, incoming);
+  assert.equal(replay.changes.length, 0);
+  assert.equal(core.reconcile(replay.project).activity(a.id).percent, 0);
+  const add = (gate) => ({ id: 'new_' + gate, name: '补充活动', gate, role: 'pm', lane: 'manage', start, due, deps: [], ref });
+  const more = change(revised, { activities: ['TR1', 'TR3', 'TR4'].map(add) });
+  const model = core.reconcile(more);
+  assert(model.activity('new_TR1').done && model.activity('new_TR3').done && !model.activity('new_TR4').done);
+  assert.equal(core.preview(more, core.plan(more)).changes.length, 0);
+  assert.throws(() => change(more, { handover: { passedThrough: 'TR6', ref } }), /不符/);
+  assert.throws(() => change(old, { handover: { passedThrough: 'unknown', ref } }), /接手记录/);
+  const late = change(old, { handover: { passedThrough: 'TR5', ref } });
+  assert.equal(core.reconcile(late).activity('handoff').percent, 60);
+  assert(!core.reconcile(late).activity('sit').done);
+  assert.equal(JSON.stringify(late.test), JSON.stringify(old.test));
+});
+
+test('多层时间轴和独立事件可导入及往返，拒绝成环、未知时间轴和伪造实际日期', () => {
+  const tracks = [{ id: 'stress', parent: 'test:安全', name: '应力', ref },
+    { id: 'heat', parent: 'stress', name: '高温', ref }];
+  const event = { id: 'turn', name: '转阶段', track: 'heat', plan: due, ref };
+  const p = change(project, { tracks, milestones: [event], activities: [{ id: 'sdv', milestoneTrack: 'heat', ref }] });
+  assert.equal(core.plan(p).tracks.length, 2);
+  assert.equal(core.plan(p).milestones.at(-1).track, 'heat');
+  assert.equal(core.preview(p, core.plan(p)).changes.length, 0);
+  assert.equal(JSON.stringify(p.network.initial), JSON.stringify(project.network.initial));
+  assert.equal(JSON.stringify(p.activities.map((x) => x.deps)), JSON.stringify(project.activities.map((x) => x.deps)));
+  assert.throws(() => change(p, { tracks: [{ id: 'stress', parent: 'heat', ref }] }), /下层时间轴/);
+  assert.throws(() => change(p, { milestones: [{ ...event, track: 'missing' }] }), /未知时间轴/);
+  assert.throws(() => change(p, { milestones: [{ ...event, actual: due }] }), /不允许/);
+  assert.throws(() => change(p, { activities: [{ id: 'sdv', milestoneTrack: 'none', ref }] }), /未知时间轴/);
+  core.validate(JSON.parse(JSON.stringify(p)));
+});

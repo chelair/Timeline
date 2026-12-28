@@ -3,7 +3,7 @@ const ProjectPlan = (() => {
   const format = 'pack-plan/1';
   const common = 'name gate role due baseline acceptance reviewOrg domain';
   const guideFields = {
-    activities: 'required applicability participants description inputs outputs outputTexts reviewOrgs guideMeta',
+    activities: 'required applicability participants description inputs outputs outputTexts reviewOrgs guideMeta milestoneTrack',
     deliverables: 'applicability reviewPoints key safety keyNote safetyNote targetArchive docType classification language c9x',
   };
   const metaLabels = {
@@ -13,6 +13,8 @@ const ProjectPlan = (() => {
   const fields = {
     roles: 'label domain person second third',
     gates: 'name plan diTarget',
+    tracks: 'name parent',
+    milestones: 'name track plan role description',
     activities: common + ' lane start deps source process setupLine ' + guideFields.activities,
     batches: common + ' line purpose bom qty minYield',
     tests: common + ' phase category samples total riskClass orderId reportPlan reportDays',
@@ -24,10 +26,14 @@ const ProjectPlan = (() => {
     tests: 'test',
     deliverables: 'doc',
     gates: 'gates',
+    tracks: 'tracks',
+    milestones: 'milestones',
   };
   const titles = {
     roles: '角色',
-    gates: '里程碑',
+    gates: 'TR 过点',
+    tracks: '时间轴',
+    milestones: '里程碑事件',
     activities: '活动',
     batches: '生产任务',
     tests: '测试组',
@@ -35,6 +41,9 @@ const ProjectPlan = (() => {
   };
   const labelsByKey = {
     name: '名称',
+    parent: '上层时间轴',
+    track: '所属时间轴',
+    milestoneTrack: '里程碑时间轴',
     label: '角色名',
     person: '责任人',
     gate: '节点',
@@ -66,7 +75,7 @@ const ProjectPlan = (() => {
     required: '必选性',
     applicability: '条件适用性',
     participants: '参与角色',
-    description: '活动描述',
+    description: '描述',
     inputs: '输入',
     outputs: '输出交付件 ID',
     outputTexts: '输出原文',
@@ -101,6 +110,7 @@ const ProjectPlan = (() => {
   }
   function rows(p) {
     const result = {
+      ...(p.network.handover && { handover: { ...p.network.handover } }),
       roles: Object.entries(p.roles).map(([id, [label, person, second = '', third = '', domain = '']]) => ({
         id,
         label,
@@ -112,7 +122,7 @@ const ProjectPlan = (() => {
     };
     const linked = new Map(p.activities.filter((a) => a.docId).map((a) => [a.docId, a]));
     for (const [section, key] of Object.entries(tables)) {
-      result[section] = p[key]
+      result[section] = (p[key] || [])
         .filter((x) => !x.docId)
         .map((x) => {
           const row = { id: x.id };
@@ -224,6 +234,7 @@ const ProjectPlan = (() => {
       return;
     }
     if (!text(row.name)) bad('缺少名称');
+    if (section === 'tracks' || section === 'milestones') return;
     if (section === 'gates') {
       if (!day(row.plan)) bad('计划日期无效');
       return;
@@ -262,7 +273,58 @@ const ProjectPlan = (() => {
     }
   }
   const points = (x) => x.reviewPoints || [x.gate];
+  function handoverIndex(p, h = p.network?.handover) {
+    if (!h) return -1;
+    only(h, ['passedThrough', 'ref']);
+    const index = p.gates.findIndex((g) => g.id === h.passedThrough);
+    if (index < 0 || !text(h.ref)) throw Error('接手记录须提供有效的已过节点和确认依据 ref');
+    return index;
+  }
+  // 接手是一次性的初始化。已录入的进度、实际日期和明细不由接手记录生成。
+  function setHandover(p, h, previous, changes = []) {
+    const through = handoverIndex(p, h);
+    const before = previous ? handoverIndex(previous) : -1;
+    const prior = new Set(previous?.activities.map((a) => a.id));
+    const covered = new Set(p.gates.slice(0, through + 1).map((g) => g.id));
+    const earlier = new Set(p.gates.slice(0, before + 1).map((g) => g.id));
+    if (h) p.network.handover = { ...h };
+    else delete p.network.handover;
+    const completed = [], restored = [];
+    for (const a of p.activities) {
+      if (a.inherited && !covered.has(a.gate)) {
+        delete a.inherited;
+        a.progress = 0;
+        restored.push(a.name);
+      }
+      if (!covered.has(a.gate) || (prior.has(a.id) && earlier.has(a.gate))) continue;
+      if (a.progress || a.docId || p.network.reports[a.id]?.progress !== undefined) continue;
+      if (a.source && p[a.source].some((x) => Engine.atGate(x, a.gate))) continue;
+      a.progress = 100;
+      a.inherited = true;
+      completed.push(a.name);
+    }
+    if (through !== before || completed.length || restored.length) {
+      const detail = [
+        h ? '已过 ' + h.passedThrough + ' 及此前节点，保留实际过点日期' : '清除接手标记，保留实际过点日期',
+        completed.length && '默认完成 ' + completed.length + ' 项 · ' + completed.join('、'),
+        restored.length && '撤销默认完成 ' + restored.length + ' 项 · ' + restored.join('、'),
+      ].filter(Boolean).join('\n');
+      changes.unshift({ id: 'handover', name: '项目接手', ref: h?.ref || '人工调整', detail });
+    }
+    return changes;
+  }
+  function importHandover(p, previous, packet, changes) {
+    const h = packet.handover ?? previous.network.handover;
+    if (packet.handover !== undefined) {
+      if (!packet.handover) throw Error('请核对接手记录');
+      handoverIndex(p, h);
+      if (previous.network.handover && previous.network.handover.passedThrough !== h.passedThrough)
+        throw Error('与已有接手记录不符，请先在 TR 过点计划核对');
+    }
+    if (h) setHandover(p, previous.network.handover || h, previous, changes);
+  }
   function validateGuideLinks(p) {
+    Milestones.tree(p);
     const names = new Map();
     for (const d of p.doc) {
       validateGuide('deliverables', d);
@@ -283,6 +345,7 @@ const ProjectPlan = (() => {
     }
   }
   function validateLinks(p) {
+    handoverIndex(p);
     validateGuideLinks(p);
     for (const [i, g] of p.gates.entries())
       if (i && p.gates[i - 1].plan >= g.plan) throw Error(g.id + ' 里程碑日期必须依次递增');
@@ -309,7 +372,7 @@ const ProjectPlan = (() => {
       (p.network.roleSources ??= {})[id] = origin;
       return;
     }
-    const list = p[tables[section]];
+    const list = p[tables[section]] ??= [];
     const current = list.find((x) => x.id === id);
     if (section === 'gates' && !current) throw Error('未知的里程碑 ' + id);
     if (section === 'activities') {
@@ -352,7 +415,7 @@ const ProjectPlan = (() => {
     const { projectId, baseVersion, documentId, revision, date } = packet;
     if (packet.format !== format || projectId !== project.network.projectId)
       throw Error('项目或配置格式不匹配，请重新导出当前项目配置');
-    only(packet, ['format', 'projectId', 'baseVersion', 'documentId', 'revision', 'date', ...Object.keys(fields)]);
+    only(packet, ['format', 'projectId', 'baseVersion', 'documentId', 'revision', 'date', 'handover', ...Object.keys(fields)]);
     const original = rows(project);
     const p = structuredClone(project);
     const changes = [];
@@ -395,7 +458,12 @@ const ProjectPlan = (() => {
         });
       }
     }
-    if (!changes.length && !skipped) throw Error('没有可导入的配置项');
+    if (packet.handover && !project.network.handover) {
+      if (baseVersion !== version(project)) throw Error('项目配置已变化，请重新导出后合并。');
+      if (!text(documentId) || !text(revision) || !day(date)) throw Error('接手需填写资料编号、版本及有效日期');
+    }
+    importHandover(p, project, packet, changes);
+    if (!changes.length && !skipped && !packet.handover) throw Error('没有可导入的配置项');
     validateLinks(p);
     if (changes.length) {
       p.network.lastPlan = { documentId, revision, date };
@@ -404,5 +472,5 @@ const ProjectPlan = (() => {
     return { project: p, changes, skipped };
   }
   return { format, rows, signature, export: exportPlan, preview, syncDoc, validateLinks, validateGuideLinks,
-    guideFields, guideDetail, metaLabels, requiredValues, points };
+    guideFields, guideDetail, metaLabels, requiredValues, points, handoverIndex, setHandover, importHandover };
 })();

@@ -19,6 +19,7 @@ const ActivityIO = (() => {
     return {
       format: 'pack-catalog/1',
       projectId: project.network.projectId,
+      ...(project.network.handover && { handover: { ...project.network.handover } }),
       name: project.project.name,
       gates: project.gates.map((g) => ({ id: g.id, name: g.name, plan: g.plan })),
       lanes: labels(lanes),
@@ -35,6 +36,7 @@ const ActivityIO = (() => {
         participants: a.participants?.slice(),
         outputs: a.outputs?.slice(),
         lane: a.lane,
+        milestoneTrack: a.milestoneTrack,
         start: a.start,
         due: a.due,
         source: a.source || null,
@@ -147,7 +149,7 @@ const ActivityIO = (() => {
       'revision',
       'date',
       'rows',
-      ...(kind === 'guide' ? ['roles', 'deliverables'] : ['sections']),
+      ...(kind === 'guide' ? ['roles', 'deliverables', 'handover'] : ['sections']),
     ]);
     if (packet.projectId !== project.network.projectId)
       throw Error('项目 ID 不匹配，请按当前项目的活动目录重新映射');
@@ -157,7 +159,7 @@ const ActivityIO = (() => {
     const changes = [],
       seen = new Set();
     const extras = kind === 'guide' ? fillGuide(copy, packet, changes) : briefing(copy, packet, changes);
-    if (!rows.length && !extras) throw Error('缺少增量记录');
+    if (!rows.length && !extras && !packet.handover) throw Error('缺少增量记录');
     for (const row of rows) {
       const { id, ref } = row;
       if (!text(id) || seen.has(id)) throw Error('缺少或重复的活动 ID：' + id);
@@ -239,18 +241,23 @@ const ActivityIO = (() => {
           if (previous.date >= asOf) throw Error(id + ' 已有同日或更新的报告，请核对来源');
         }
         const delta = row.progress === undefined ? '' : current.progress + '% → ' + row.progress + '% · ';
-        if (row.progress !== undefined) current.progress = row.progress;
+        if (row.progress !== undefined) {
+          current.progress = row.progress;
+          delete current.inherited;
+        }
         copy.network.reports[id] = report;
         changes.push({ id, name: current.name, ref, detail: delta + row.summary });
       }
     }
     Dependencies.check(copy.activities);
+    const skipped = rows.length + extras - changes.length;
     if (kind === 'guide') {
+      ProjectPlan.importHandover(copy, project, packet, changes);
       ProjectPlan.validateGuideLinks(copy);
       Dependencies.check(copy.network.initial);
       if (changes.length) copy.network.planVersion = crypto.randomUUID();
     }
-    return { project: copy, changes, skipped: rows.length + extras - changes.length };
+    return { project: copy, changes, skipped };
   }
   return { format, kinds, chapters, catalog, preview };
 })();

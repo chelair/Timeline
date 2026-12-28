@@ -1,4 +1,5 @@
 function timeline() {
+  if (ui.mode === 'milestones') return MilestoneView.view();
   const { today, gates, acts, next } = model;
   const rows = acts.filter(
     (row) => commonFilters(row) && match('lane', row.item.lane) && match('status', row.status)
@@ -27,7 +28,7 @@ function timeline() {
     ${networkToolbar()}
     ${toolbar(filters)}
     ${
-      ui.board
+      ui.mode === 'board'
         ? Board.view(rows)
         : `${tools}
     ${rows.length ? timelineGrid(rows, today, gates, next) : empty('没有符合条件的活动')}
@@ -101,8 +102,8 @@ function timelineGrid(rows, today, gates, next) {
     const left = pos(g.plan);
     const stagger = left < lastGateEnd;
     lastGateEnd = left + 80;
-    return `<button class="gate-mark ${g.actual ? 'passed' : next === g ? 'upcoming' : ''}" style="left:${left}px" data-action="gate/${esc(g.id)}" title="${esc(g.id + ' ' + g.name)} · 计划 ${g.plan} · ${g.actual ? '实际 ' + g.actual : '尚未过点'}">
-      <b>${g.actual ? icon('check', 13) : ''}${esc(g.id)}</b><small>${stagger ? '' : (g.actual ? '实际 ' : '计划 ') + md(g.actual || g.plan)}</small>
+    return `<button class="gate-mark ${g.passed ? 'passed' : next === g ? 'upcoming' : ''}" style="left:${left}px" data-action="gate/${esc(g.id)}" title="${esc(g.id + ' ' + g.name)} · 计划 ${g.plan} · ${gateState(g)}">
+      <b>${g.passed ? icon('check', 13) : ''}${esc(g.id)}</b><small>${stagger ? '' : (g.actual ? '实际 ' : '计划 ') + md(g.actual || g.plan)}</small>
     </button>`;
   });
   const markToday = pos(today);
@@ -162,6 +163,7 @@ function timelineGrid(rows, today, gates, next) {
 }
 
 function focusToday() {
+  if (ui.mode === 'milestones') return MilestoneView.today();
   const box = document.querySelector('.timeline-scroll');
   if (box) box.scrollLeft = document.querySelector('.today-line').offsetLeft - box.clientWidth * 0.52;
 }

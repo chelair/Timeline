@@ -4,7 +4,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const context = vm.createContext({ structuredClone, crypto: require('node:crypto') });
-for (const name of ['dependencies', 'store', 'components', 'workflow', 'engine', 'activity-io', 'project-plan']) {
+for (const name of ['dependencies', 'store', 'components', 'workflow', 'engine', 'milestones', 'activity-io', 'project-plan']) {
   const file = path.join(__dirname, '..', 'js', name + '.js');
   vm.runInContext(fs.readFileSync(file, 'utf8'), context, { filename: file });
 }

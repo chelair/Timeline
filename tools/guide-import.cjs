@@ -158,6 +158,7 @@ function adapt(guide, project, schedule = {}, dependencies = {}, laneMap = lanes
   }
   const packet = additions.size || rows.size ? {
     format: 'pack-activities/1', kind: 'guide', projectId, documentId, revision, date,
+    ...(schedule.handover && { handover: schedule.handover }),
     roles: [...roleRows.values()], deliverables: [...additions.values()], rows: [...rows.values()],
   } : null;
   return { packet, pending: pending.filter((q) => {

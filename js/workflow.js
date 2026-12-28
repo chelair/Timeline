@@ -97,7 +97,7 @@ const Workflow = (() => {
     const pending = work.filter((r) => !r.done && !exceptions.includes(r) && !stop.includes(r));
     const riskOnly = !!exceptions.length && !stop.length && !pending.length && !gate.conditions.length;
     let label = '就绪待评审';
-    if (gate.actual) label = '已过点';
+    if (gate.actual || gate.passed) label = '已过点';
     else if (stop.length) label = '禁止报备过点';
     else if (gate.conditions.length) label = '条件项待确认';
     else if (!work.length) label = '待配置';

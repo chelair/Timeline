@@ -47,7 +47,7 @@ function gateDetails(id) {
   showDrawer(
     g.id + ' · ' + g.name,
     `<div class="info-box">
-    <p>计划日期 &nbsp; ${g.plan} &nbsp; &nbsp; 实际日期 &nbsp; ${g.actual || '待过点'}</p>
+    <p>计划日期 &nbsp; ${g.plan} &nbsp; &nbsp; ${gateState(g)}</p>
     <p>TR 评审委员会 · 未关闭 DI ${g.di} · 预警目标 ${g.diTarget}</p>
     <p>准入就绪 &nbsp; <b>${g.ready} / ${rows.length}</b> &nbsp; ${actionLink('go/gates', '调整节点日期')}</p></div>
     <h3>准入判断 &nbsp; ${reviewBadge(g)}</h3>
@@ -175,6 +175,8 @@ function recordEditor(type, row) {
         <p class="hint wide">将此活动连到对应试制活动。调试消耗和报废不计入试制产出。</p></div></div>`;
     }
     html += f('start', '计划开始', 'date');
+    html += f('milestoneTrack', '里程碑时间轴', { '': '跟随泳道', hidden: '不在里程碑展示', ...MilestoneView.options() }, '', false);
+    if (row?.inherited) below += '<p class="hint">接手项目时默认完成 · ' + esc(data.network.handover?.ref) + '</p>';
     if (row) below += guideInfo(type, x) + activityInfo(x);
     below += dependencyFields(x);
   }
@@ -300,6 +302,7 @@ function recordEditor(type, row) {
     remove
   );
   const formEl = drawer.querySelector('form');
+  let changedProgress = false;
   function syncFields(event) {
     const v = values(formEl);
     const show = {
@@ -318,6 +321,11 @@ function recordEditor(type, row) {
         '': '待关联',
         ...Object.fromEntries(data.batch.filter((b) => b.gate === v.gate).map((b) => [b.id, b.name])),
       });
+    }
+    if (row?.inherited && event) {
+      if (event.target.name === 'progress') changedProgress = true;
+      if (event.target.name === 'gate' && !changedProgress)
+        formEl.elements.progress.value = gateLabels().indexOf(v.gate) <= ProjectPlan.handoverIndex(data) ? 100 : 0;
     }
     if (type === 'activity' && adding) {
       formEl.elements.progress.disabled = !!v.source;
@@ -508,6 +516,9 @@ function submitDrawer(form) {
       return alert('通过与未通过数量之和不能超过用例总数。');
     if (id) {
       const item = model.objects.get(type + ':' + id).item;
+      if (item.inherited && updated.progress !== undefined &&
+          (updated.progress !== item.progress || gateLabels().indexOf(updated.gate) > ProjectPlan.handoverIndex(data)))
+        delete item.inherited;
       Object.assign(item, updated);
       if (item.required !== '条件必选') delete item.applicability;
     }
@@ -529,10 +540,13 @@ function saveSettings(form) {
     plan: v['plan' + i],
     actual: v['actual' + i],
   }));
+  const through = ProjectPlan.handoverIndex(data);
+  let lastActual = '';
   for (const [i, g] of gates.entries()) {
     if (i && g.plan <= gates[i - 1].plan) return alert('节点计划日期需要依次递增。');
-    if (g.actual > model.today || (i && g.actual && (!gates[i - 1].actual || g.actual < gates[i - 1].actual)))
+    if (g.actual && (g.actual > model.today || g.actual < lastActual || (i > through + 1 && !gates[i - 1].actual)))
       return alert('请依次填写截至今天的实际过点日期。');
+    if (g.actual) lastActual = g.actual;
     if (g.actual && g.actual !== data.gates[i].actual) {
       const review = Engine.compute({ ...data, gates }).gates[i].review;
       if (review.stop.length) return alert(g.id + ' 存在不可报备项，请先回归验证或关闭致命、严重问题。');
@@ -547,6 +561,6 @@ function saveSettings(form) {
   data.gates = gates;
   const enabled = new FormData(form).getAll('rules');
   data.disabledRules = Object.keys(Engine.ruleLabels).filter((key) => !enabled.includes(key));
-  data.project = { name: v.name, type: v.type, strategy: v.strategy, demo: form.elements.demo.checked };
+  Object.assign(data.project, { name: v.name, background: v.background });
   save('项目配置已保存，预警已重算');
 }

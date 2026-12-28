@@ -19,6 +19,7 @@ function exampleProject(today = Calendar.today()) {
   };
   const domains={pack:'PACK 整机',mde:'结构',supply:'采购',npi:'制造',test:'测试',qa:'质量',pm:'项目管理'};
   for(const id in roles) roles[id].push('','',domains[id]);
+  roles.test[2]='周辰、李安';
   const gates = [
     ['TR1', '需求立项', -145, -145], ['TR3', '方案设计', -103, -101],
     ['TR4', '样机打样', -69, -68], ['TR4A', '设计验证', -32, -32],
@@ -119,14 +120,18 @@ function exampleProject(today = Calendar.today()) {
       gate:'TR5',due:day(-3),status:'关闭',notes:'已修订图纸。'}
   ];
   return {
-    version:1, project:{name:'314Ah 液冷储能 PACK',type:'新架构',strategy:'外部 EMS 试制',demo:true},
+    version:1, project:{name:'314Ah 液冷储能 PACK',background:'验证液冷储能整机从方案设计到量产交付的开发过程。',demo:true},
+    milestones: [
+      {id:'launch',name:'项目启动',track:'pack',plan:day(-163),actual:day(-163),role:'pm'},
+      {id:'release',name:'量产发布',track:'pack',plan:day(80),role:'pack'},
+    ],
     roles, role:'pack', gates, activities, material, batch, test, doc, issue,
     disabledRules:[], handling:{}
   };
 }
 
 // 只沿用框架和相对排期。示例的生产实绩、人员和验收结论不进入新项目。
-function createProject({name, start, template}) {
+function createProject({name, start, template, background='', passedThrough}) {
   const sample=exampleProject(start);
   const offset=Calendar.days(sample.activities[0].start,start);
   const shift=d=>Calendar.shift(d,offset);
@@ -136,11 +141,13 @@ function createProject({name, start, template}) {
   })):[];
   const roles=Object.fromEntries(Object.entries(sample.roles).map(([id,[label,,,,domain]])=>[id,[label,'','','',domain]]));
   const gates=sample.gates.map(g=>({...g,plan:shift(g.plan),actual:''}));
-  return Dependencies.prepare({
-    version:1, project:{name,type:'待确认',strategy:'待确认',demo:false},
+  const project = Dependencies.prepare({
+    version:1, project:{name,background,demo:false},
     roles,role:'pack',gates,activities,material:[],batch:[],test:[],doc:[],issue:[],
     disabledRules:[],handling:{}
   }, '示例框架');
+  if (passedThrough) ProjectPlan.setHandover(project, {passedThrough, ref:'新建项目时确认'});
+  return project;
 }
 
 const Store = {
@@ -189,6 +196,7 @@ function validateProject(input) {
   const validNumber = n => Number.isFinite(n) && n>=0;
   const validRole = role => Object.hasOwn(input.roles,role);
   require(input.version===1 && input.project.name && validRole(input.role) && validRole('pm') && Array.isArray(input.disabledRules));
+  require(input.project.background===undefined || typeof input.project.background==='string');
   require(Object.entries(input.roles).every(([key,r])=>validId(key)&&r.length>=2&&r.length<=5&&r.every(v=>typeof v==='string')));
   require(input.issue.every(x=>Workflow.weight(x)!=null));
   require(input.gates.every(g=>g.diTarget==null||validNumber(g.diTarget)));

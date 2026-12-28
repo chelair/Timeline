@@ -18,18 +18,39 @@
 
 若拿到的是指导书 XLSX，参见[指导书离线适配](agent-adaptation.md)。先用本机脚本读取表头和合并单元格，再核对排期、活动 ID 及已确认的关系。脚本输出的追加包与本页配置走同一预览入口。
 
+## 中途接手
+
+项目已有明确过点结论时，可以在文件顶层增加 `"handover":{"passedThrough":"TR3","ref":"项目交接单第 2 项"}`。按项目节点顺序包含 TR3 及此前各阶段。首次设置需有当前 `baseVersion` 和完整的资料编号、版本、有效日期。未填时沿用项目现有记录。若与已有节点冲突，先在“TR 过点计划 → 设置接手阶段”中预览并调整。
+
+核对预览列出的默认完成项。新增的历史活动也适用该规则。已有进度、登记过进度的报告、交付件节点、有业务明细的汇总活动保持原状。实际过点日期可后补。重新导入不会覆盖人工修正。
+
 ## 字段
 
 除文件头外，下表各节都是可省略的数组。已有对象只需要 `id / ref` 和拟改字段。新记录所需字段见下表。新活动、交付件、试制和测试均需 `name / gate / role / due`，分别表示名称、TR 编码、角色 ID、完成日。
 
 | 数组 | 填写方式 |
 | --- | --- |
-| `roles` | 新增填 `label`，责任领域 `domain`、第一至第三责任人 `person / second / third` 均可省略。人员未知保持待分配，已有人名仅经确认后修改。`pack` 是 PACK 整机经理，`pm` 是项目经理。共用同一角色的工作会同步更新人名，需要不同责任人时分别创建角色 ID。 |
+| `roles` | 新增填 `label`，责任领域 `domain`、责任人 `person` 和第二责任人 `second` 均可省略。多人写在 `second` 同一字符串内，用顿号分隔。旧字段 `third` 保持兼容，界面并入第二责任人显示。人员未知保持待分配，已有人名仅经确认后修改。`pack` 是 PACK 整机经理，`pm` 是项目经理。 |
+| `tracks` | 新增下层时间轴填 `name / parent`，上层用时间轴 ID。可继续分层，禁止循环。 |
+| `milestones` | 新增独立事件填 `name / track / plan`，对应事件名、时间轴 ID 和计划日期。`role / description` 可选。实际完成日期只在页面登记，随完整备份保存。 |
 | `gates` | 沿用导出的 TR 编码，可改 `name / plan / diTarget`。TR 评审委员会统一评审。每个 TR 未关单 DI 按致命 10、严重 3、一般 1、提示 0.1 汇总，达到目标（默认 15）仅预警。计划依次递增，修改 TR 日期不会平移其他活动，需同步调整相关排期。 |
 | `activities` | 新增填 `lane / start / deps`。泳道可选 `material / batch / test / doc / design / manage / partner`。`deps` 仅放直接前置活动 ID，可跨 TR。`[]` 表示已确认无前置。手填进度的活动省略 `source`。新增汇总活动可用 `source` 关联同 TR 的 `material / batch / test / doc / issue` 明细，每类每 TR 仅一项汇总，已有汇总来源保持不变。 |
 | `batches` | 新增填 `line / qty`，产线及计划台数。`purpose` 可选打样、试制、量产、待确认。可填 `bom` 和直通率目标 `minYield`（0～100，仅 FAI 或 MRR 认证生效，null 清空目标）。实际产出、合格数、两轮模拟结果和 FAI 在业务页登记。 |
 | `tests` | 新增填 `phase / category / samples / total`，对应阶段、类别、所需样机数和用例总数。`total` 为正整数且不小于已有通过数与失败数之和。`samples` 为非负整数。可填 `reportPlan`（报告日期优先）、`reportDays`（完成后的自然日数，可空，无默认） 和 `riskClass`（待确认、常规、长周期、高风险）。SIT 的 `orderId` 用同 TR 生产任务 ID。不能用配置绕过高风险回归。 |
 | `deliverables` | 新增填 `domain` 及 `required`（必选、条件必选或可选）、`tag`（常规、关键或安全）、`method`（新建或复用）。只写清单可省略 `start / deps`。要上图时同时给出这两项，系统生成 `doc_交付件ID` 节点。后续活动可引用该节点。调整节点仍在本行修改，切勿另建同名活动。 |
+
+### 里程碑分组
+
+主线为 `pack`。内置支线为 `test / batch / material / doc / design / manage / partner`。下层可引用自动分组，如 `test:安全`、`batch:一线`、`material:连接器`、`doc:系统设计`，冒号后取测试类别、产线、物料名称或交付件领域原文。自建时间轴用稳定 ID。活动的 `milestoneTrack` 取时间轴 ID，空字符串表示跟随泳道，`hidden` 表示从里程碑视图隐藏。改变分组不会改变前置、TR 或排期。
+
+以下为添加到配置的演练片段。业务明细与 TR 已自动显示，只用 `milestones` 补充独立事件。
+
+```json
+{
+  "tracks": [{"id":"heat","name":"热扩散","parent":"test:安全","ref":"演练计划第 3 项"}],
+  "milestones": [{"id":"heat_ready","name":"样件交接","track":"heat","plan":"2027-04-15","ref":"演练计划第 4 项"}]
+}
+```
 
 ### 指导书与关系字段
 

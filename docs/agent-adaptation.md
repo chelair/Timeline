@@ -46,6 +46,8 @@ node tools/guide-import.cjs "$work\guide.json" "$work\catalog.json"
 
 `schedule.json` 可以只填已核实的条目。多主责时 `role` 必须选自模板的 `owners`。同一交付件的主评审点默认为原行第一个评审点，需要调整时可在对应行填写 `gate`。
 
+中途接手且已有明确过点依据时，可在 `schedule.json` 顶层填写 `"handover":{"passedThrough":"TR3","ref":"交接记录第 2 项"}`。生成指导书候选包时会带出这项记录。预览时核对含 TR3 在内的默认完成活动。不要从计划日期推断已过节点，也不要补造实际过点日期。已有记录的调整与里程碑分组见[项目配置说明](project-plan.md)。
+
 ```json
 {
   "projectId": "替换为导出 ID",

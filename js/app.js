@@ -8,7 +8,7 @@ const ui = {
   filters: {},
   zoom: 'fit',
   scroll: null,
-  board: localStorage.getItem('pack.timeline.mode') === 'board',
+  mode: localStorage.getItem('pack.timeline.mode') || 'milestones',
 };
 
 function render() {
@@ -19,10 +19,15 @@ function render() {
   if (!Object.hasOwn(pages, ui.page)) ui.page = 'overview';
   const views = { overview, timeline, alerts: alertsView, plan: planView };
   root.innerHTML = shell((views[ui.page] || domainView)());
-  if (ui.page === 'timeline') ui.board ? Board.bind() : bindTimeline();
+  if (ui.page === 'timeline') {
+    if (ui.mode === 'milestones') MilestoneView.bind();
+    else if (ui.mode === 'board') Board.bind();
+    else bindTimeline();
+  }
 }
 
 function loadCurrent(entry) {
+  if (data?.network.projectId !== entry.project.network.projectId) MilestoneView.reset();
   data = Store.managerView(entry.project);
   revision = entry.revision;
   localStorage.setItem(Store.active, data.network.projectId);
@@ -113,6 +118,7 @@ document.addEventListener('click', (event) => {
   const el = event.target.closest('[data-action]');
   if (!el) return;
   const [action, id] = el.dataset.action.split('/');
+  if (action.startsWith('ms-')) return MilestoneView.action(action, decodeURIComponent(id || ''));
   if (action.startsWith('net-')) return networkAction(action, id);
   if (action.startsWith('project-')) return projectAction(action, id).catch((error) => alert(error.message));
   switch (action) {
@@ -160,6 +166,7 @@ document.addEventListener('submit', (event) => {
   event.preventDefault();
   const form = event.target;
   if (form === drawer.querySelector('form')) {
+    if (form.dataset.editor.startsWith('ms-')) return MilestoneView.submit(form);
     if (form.dataset.editor.startsWith('project-'))
       return submitProject(form).catch((error) => alert(error.message));
     submitDrawer(form);
@@ -189,7 +196,7 @@ document.getElementById('import-file').addEventListener('change', async (event) 
     const question = prev
       ? '用备份替换相同 ID 的项目「' + prev.name + '」？请先备份需要保留的改动。'
       : '新增并打开备份项目「' + incoming.project.name + '」？';
-    if (confirm(question)) await switchProject(incoming, prev?.revision || 0, true);
+    handoverDialog(incoming, { question, revision: prev?.revision || 0 });
   } catch (error) {
     alert(error.message);
   }

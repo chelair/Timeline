@@ -38,8 +38,53 @@ async function projectList() {
     };
 }
 
+function handoverField(gates, selected = '') {
+  const options = { '': '未指定', ...Object.fromEntries(gates.map((g) => [g.id, '已过 ' + g.id + ' · ' + g.name])) };
+  return `<div class="handover-choice">${field('passedThrough', '接手时已过的最后节点', selected, options, '', false)}
+    <small>含所选节点，未登记进度的开发活动默认完成。实际日期可后补，明细和验收记录保持原样。</small></div>`;
+}
+
+// 备份默认原样还原。手动选定接手节点时，只在副本中预览默认进度。
+function handoverDialog(project, restore) {
+  const original = project.network.handover?.passedThrough || '';
+  showDrawer(restore ? '导入项目备份' : '设置接手阶段',
+    `<div class="info-box"><b>${esc(project.project.name)}</b><p>${project.activities.length} 项开发活动</p>
+    ${restore ? '<p>' + esc(restore.question) + ' 保持当前选择可原样还原。</p>' : ''}</div>
+    ${handoverField(project.gates, original)}<div class="baseline-row" id="handover-preview"></div>`,
+    'handover', restore ? '确认导入' : '确认调整');
+  const form = drawer.querySelector('form');
+  let candidate;
+  const preview = () => {
+    const passedThrough = form.elements.passedThrough.value;
+    candidate = structuredClone(project);
+    const changes = passedThrough === original ? [] : ProjectPlan.setHandover(candidate,
+      passedThrough ? { passedThrough, ref: restore ? '导入备份时确认' : '项目配置中确认' } : null, project);
+    const next = Engine.compute(candidate).next;
+    form.querySelector('#handover-preview').innerHTML = '<b>' + (next ? '下一节点 · ' + esc(next.id) : '所有节点已过点') +
+      '</b><p>' + esc(changes[0]?.detail || '保留已有进度') + '</p>';
+    form.querySelector('button[type=submit]').disabled = !restore && !changes.length;
+  };
+  form.onchange = preview;
+  preview();
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (restore) {
+      try { await switchProject(candidate, restore.revision, true); }
+      catch (e) { alert(e.message); }
+    } else {
+      data = candidate;
+      drawer.close();
+      save('接手阶段已更新');
+    }
+  };
+}
+
 async function projectAction(action, id) {
   switch (action) {
+    case 'project-handover':
+      if (document.querySelector('#settings[data-editing]')) return alert('请先保存正在编辑的项目配置。');
+      return handoverDialog(data);
     case 'project-list':
       return projectList();
     case 'project-history': {
@@ -65,7 +110,9 @@ async function projectAction(action, id) {
         '新建项目',
         `
         ${field('name', '项目名称', '', 'text', 'placeholder="输入项目名称" maxlength="80"')}
+        ${field('background', '项目背景（可选）', '', 'textarea', 'placeholder="项目目标、客户需求或开发范围"', false)}
         ${field('start', '项目启动日', model.today, 'date')}
+        ${handoverField(exampleProject().gates)}
         <h3>选择起点</h3>
         <label class="project-template"><input name="template" type="radio" value="scaffold" checked>
           <span><b>示例框架</b><small>按启动日平移示例排期，保留活动和依赖。人员、实绩、测试、试制和交付件明细留空。</small></span></label>
@@ -93,8 +140,9 @@ async function projectAction(action, id) {
         id ? '编辑角色' : '新增角色',
         `
         ${field('domain', '责任领域', domain, 'text', '', false)}${field('label', '责任角色', label)}
-        ${field('person', '第一责任人（可留空）', personName, 'text', 'placeholder="待分配"', false)}
-        ${field('second', '第二责任人', second, 'text', '', false)}${field('third', '第三责任人', third, 'text', '', false)}
+        ${field('person', '责任人', personName, 'text', 'placeholder="待分配"', false)}
+        <details class="second-edit" ${second || third ? 'open' : ''}><summary>第二责任人（可多人）</summary>
+        ${field('second', '', secondOwners(second, third), 'text', 'aria-label="第二责任人" placeholder="多人用顿号分隔"', false)}</details>
         ${id ? `<p class="hint">角色 ID · ${esc(id)}。修改后关联的活动和交付件会同步显示。</p>` : ''}`,
         'project-role/' + (id || '')
       );
@@ -127,7 +175,9 @@ async function submitProject(form) {
   }
   if (action === 'project-role') {
     if (!v.label) return alert('请填写角色名称。');
-    data.roles[id || crypto.randomUUID()] = [v.label, v.person, v.second, v.third, v.domain];
+    const old = data.roles[id]?.slice(2, 4) || [];
+    const secondary = old.length === 2 && v.second === secondOwners(...old) ? old : [secondOwners(v.second), ''];
+    data.roles[id || crypto.randomUUID()] = [v.label, v.person, ...secondary, v.domain];
     drawer.close();
     save('角色已更新');
   }
@@ -159,14 +209,12 @@ function planView() {
       return count ? button('project-' + key + '/' + id, count + ' 项', 'link') : '—';
     };
     list = table(
-      ['领域 / 角色', '第一责任人', '第二责任人', '第三责任人', '开发活动', '交付件', '试制', '测试', '操作'],
+      ['领域 / 角色', '责任人及分工', '开发活动', '交付件', '试制', '测试', '操作'],
       items.map(
         (x) =>
           `<tr>${cells([
             pair(x.domain || x.label, x.domain ? x.label : x.id),
-            x.person ? esc(x.person) : badge('待分配', 'gray'),
-            esc(x.second || '—'),
-            esc(x.third || '—'),
+            ownerTree(x.id),
             ...['activities', 'deliverables', 'batches', 'tests'].map((k) => linked(x.id, k)),
             button('project-role/' + x.id, '编辑', 'link'),
           ])}</tr>`
@@ -205,7 +253,7 @@ function planView() {
         return `<tr>${cells([
           pair(x.name, x.id),
           pair(pointNames(x), (x.start ? x.start + ' 至 ' : '') + x.due),
-          pair(domainName(type, x), ownerName(x.role)) + (participants ? '<small>参与 · ' + esc(participants) + '</small>' : ''),
+          pair(domainName(type, x), roleLabel(x.role)) + ownerTree(x.role) + (participants ? '<small>参与 · ' + esc(participants) + '</small>' : ''),
           esc(deps || (x.deps ? '无前置' : source ? '' : '—')) +
             (source ? '<small>来源 · ' + esc(source) + '</small>' : '') +
             (outputs ? '<small>输出 · ' + esc(outputs) + '</small>' : ''),

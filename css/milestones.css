@@ -1,0 +1,375 @@
+.ms-tools,
+.ms-legend,
+.ms-actions,
+.ms-legend span {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.ms-tools {
+  padding: 12px 20px;
+}
+.ms-legend {
+  color: #62748e;
+  font-size: 12px;
+  padding-left: 18px;
+  border-left: 1px solid var(--line);
+}
+.ms-legend span {
+  gap: 6px;
+}
+.ms-legend span::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border: 2px solid #4774da;
+  border-radius: 50%;
+}
+.ms-legend .done::before {
+  background: #159674;
+  border-color: #159674;
+}
+.ms-legend .risk::before {
+  background: #e05b4a;
+  border-color: #e05b4a;
+}
+.ms-actions {
+  margin: 16px 0;
+  gap: 8px;
+}
+.ms-scroll {
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #bbcbe3 #f3f6fa;
+  max-height: max(430px, calc(100dvh - 298px));
+  user-select: none;
+  cursor: grab;
+  border-block: 1px solid var(--line);
+}
+.ms-grid {
+  width: calc(var(--axis-width) + var(--axis-label));
+}
+.ms-row {
+  --base: white;
+  --accent: #4f72b8;
+  --tint: #eaf0fb;
+  display: flex;
+  align-items: stretch;
+  background: var(--base);
+  border-bottom: 1px solid var(--line);
+}
+.ms-row.test { --accent: #078675; --tint: #ddf6ef; }
+.ms-row.batch { --accent: #7855bf; --tint: #f0eafd; }
+.ms-row.material { --accent: #157d9d; --tint: #dff3fa; }
+.ms-row.doc { --accent: #b36a10; --tint: #fff0da; }
+.ms-row.partner { --accent: #6e66af; --tint: #eeecff; }
+.ms-row.manage { --accent: #57708b; --tint: #e8eef4; }
+.ms-child { --base: #fafcff; }
+.ms-label {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex: 0 0 var(--axis-label);
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  padding: 0 9px 0 calc(10px + var(--indent, 0px));
+  border-right: 1px solid #dee6f3;
+  background: var(--base);
+  box-shadow: 4px 0 7px -5px #5973a542;
+}
+.ms-header,
+.ms-main {
+  position: sticky;
+  z-index: 5;
+  top: 0;
+}
+.ms-header {
+  height: 56px;
+  --base: #f7f9fd;
+  font-size: 13px;
+  color: #566885;
+}
+.ms-header .ms-label {
+  padding-left: 25px;
+  font-weight: 600;
+}
+.ms-main {
+  top: 56px;
+  z-index: 4;
+  --base: #f1f6ff;
+  --accent: #205fea;
+  --tint: #dae8ff;
+  box-shadow: 0 3px 8px #21397606;
+}
+.ms-name {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-height: 52px;
+}
+.ms-name:hover b,
+.ms-more:hover {
+  color: var(--blue);
+}
+.ms-name > span:last-child {
+  min-width: 0;
+}
+.ms-name b,
+.ms-name small {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.ms-name small {
+  margin-top: 4px;
+  font-size: 11px;
+}
+.ms-symbol {
+  color: var(--accent);
+  background: var(--tint);
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+.ms-main .ms-symbol {
+  background: var(--blue);
+  color: white;
+}
+.ms-chevron {
+  width: 14px;
+  flex: none;
+  color: #637a9d;
+}
+.ms-elbow {
+  width: 11px;
+  height: 14px;
+  flex: none;
+  border: solid #bdcce2;
+  border-width: 0 0 1px 1px;
+  margin: 0 0 14px 1px;
+  border-bottom-left-radius: 4px;
+}
+.ms-child .ms-name b {
+  font-size: 13px;
+  font-weight: 500;
+}
+.ms-more {
+  width: 26px;
+  height: 28px;
+  flex: none;
+  color: #8191ac;
+  font-weight: bold;
+  text-align: center;
+  border-radius: 6px;
+}
+.ms-more:hover {
+  background: #e9f1ff;
+}
+.ms-rail {
+  position: relative;
+  flex: 1;
+  isolation: isolate;
+}
+.ms-rule,
+.ms-now {
+  position: absolute;
+  inset-block: 0 -1px;
+  border-left: 1px dashed #dee7f5;
+}
+.ms-now {
+  border-color: #5589f7;
+  border-width: 1.5px;
+}
+.ms-header .ms-rail > b {
+  position: absolute;
+  padding-left: 10px;
+  border-left: 1px solid #dce5f2;
+  font-size: 12px;
+  top: 8px;
+}
+.ms-today {
+  position: absolute;
+  top: 30px;
+  transform: translateX(-50%);
+  font-size: 11px;
+  padding: 2px 9px;
+  background: var(--blue);
+  color: white;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.ms-today::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  height: 6px;
+  border-left: 1px solid var(--blue);
+}
+.ms-thread {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  height: 1px;
+  top: var(--mid);
+  background: var(--accent);
+  opacity: .45;
+}
+.ms-thread::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  right: 0;
+  width: 6px;
+  height: 6px;
+  border: solid var(--accent);
+  border-width: 1px 1px 0 0;
+  transform: rotate(45deg);
+}
+.ms-main .ms-thread {
+  height: 2px;
+  opacity: .65;
+}
+.ms-mark {
+  --point: #527cd4;
+  position: absolute;
+  top: var(--mid);
+  width: 16px;
+  height: 16px;
+  margin: -8px;
+  color: var(--ink);
+  overflow: visible;
+}
+.ms-mark.done { --point: #14967b; }
+.ms-mark.risk { --point: #d75446; }
+.ms-pin {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  width: 11px;
+  height: 11px;
+  background: white;
+  border: 2px solid var(--point);
+  box-shadow: 0 0 0 3px var(--base);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  transition: box-shadow .16s;
+}
+.done .ms-pin,
+.risk .ms-pin {
+  background: var(--point);
+}
+.ms-main .ms-pin {
+  width: 13px;
+  height: 13px;
+  border-radius: 3px;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.ms-mark.next .ms-pin {
+  box-shadow: 0 0 0 5px #2159cc22;
+}
+.ms-caption {
+  position: absolute;
+  left: calc(var(--offset) + 8px);
+  text-align: center;
+  width: var(--span);
+  display: flex;
+  gap: 5px;
+  align-items: baseline;
+  justify-content: center;
+  font-size: 12px;
+  padding: 1px 4px;
+  border-radius: 5px;
+  background: var(--base);
+  white-space: nowrap;
+}
+.ms-caption b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.ms-caption small {
+  font-size: 11px;
+}
+.ms-caption::before {
+  content: '';
+  position: absolute;
+  left: calc(-1 * var(--offset));
+  height: calc(var(--lift) - 8px);
+  border-left: 1px solid #bdcadc;
+  z-index: -1;
+}
+.ms-mark.above .ms-caption {
+  bottom: calc(var(--lift) + 8px);
+}
+.ms-mark.below .ms-caption {
+  top: calc(var(--lift) + 8px);
+}
+.ms-mark.above .ms-caption::before { top: 100%; }
+.ms-mark.below .ms-caption::before { bottom: 100%; }
+.ms-main .ms-caption {
+  display: block;
+}
+.ms-main .ms-caption b {
+  display: block;
+  font-size: 14px;
+  font-weight: 650;
+}
+.ms-main .ms-caption small {
+  display: block;
+  color: #627698;
+  font-size: 12px;
+  line-height: 15px;
+}
+.ms-mark.risk b { color: #c44537; }
+.ms-mark.next b { color: var(--blue); }
+.ms-mark:hover,
+.ms-mark:focus-visible {
+  z-index: 2;
+}
+.ms-mark:is(:hover, :focus-visible) .ms-caption {
+  background: #e3edff;
+  color: var(--blue);
+}
+.ms-mark:is(:hover, :focus-visible) .ms-pin {
+  box-shadow: 0 0 0 5px #467bf12b;
+}
+.ms-empty {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  position: absolute;
+  background: var(--base);
+  left: 32px;
+  top: var(--mid);
+  transform: translateY(-50%);
+  padding: 4px 10px;
+  color: #647fa6;
+  font-size: 12px;
+}
+.ms-empty:hover { color: var(--blue); }
+@media (max-width: 760px) {
+  .ms-tools,
+  .ms-panel .network-toolbar {
+    padding: 10px;
+    gap: 10px;
+  }
+  .ms-panel .network-toolbar .btn {
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+  .ms-panel .network-toolbar .right { margin-left: 0; }
+  .ms-panel .mode button { padding: 6px 8px; }
+  .ms-symbol { display: none; }
+  .ms-label { padding: 0 4px; }
+  .ms-legend { padding-left: 0; border: 0; }
+  .ms-scroll { max-height: max(450px, calc(100dvh - 256px)); }
+}

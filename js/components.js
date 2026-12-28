@@ -65,8 +65,21 @@ const esc = (value) =>
 const join = (items, fn) => items.map(fn).join('');
 const md = (day) => (day ? day.slice(5).replace('-', '/') : '—');
 const roleLabel = (role) => data.roles[role][0];
-const person = (role) =>
-  [data.roles[role][1] || '待分配', ...data.roles[role].slice(2, 4)].filter(Boolean).join('、');
+const secondOwners = (...names) =>
+  [...new Set(names.join('、').split(/[、,，;；\n]/).map((s) => s.trim()).filter(Boolean))].join('、');
+function person(role) {
+  const [, primary, second, third] = data.roles[role];
+  const others = secondOwners(second, third);
+  return '责任人：' + (primary || '待分配') + (others ? '-【第二责任人：' + others + '】' : '');
+}
+function ownerTree(role) {
+  const [, primary, second, third] = data.roles[role];
+  const others = secondOwners(second, third);
+  const title = '责任人：' + esc(primary || '待分配');
+  if (!others) return title;
+  return `<details class="owner-tree"><summary>${title}<small>第二责任人 · ${others.split('、').length}</small></summary>
+    <span>第二责任人：${esc(others)}</span></details>`;
+}
 const ownerName = (role) => roleLabel(role) + ' · ' + person(role);
 const requirement = (x) => x.required === '条件必选' ? '条件必选 · ' + (x.applicability || '待确认') : x.required || '必选';
 function docTags(x) {
@@ -82,6 +95,7 @@ const domainName = (type, x) =>
 const responsibility = (row) => domainName(row.type, row.item) + ' · ' + ownerName(row.role);
 const labels = (entries) => Object.fromEntries(Object.entries(entries).map(([key, x]) => [key, x[0]]));
 const gateLabels = () => data.gates.map((g) => g.id);
+const gateState = (g) => g.actual ? '实际 ' + g.actual : g.passed ? '已过点，日期待补' : '待过点';
 const levelText = ['正常', '关注', '较高', '严重'];
 const colors = ['green', 'yellow', 'orange', 'red'];
 const badge = (text, color = 'gray') => `<span class="badge ${color}">${esc(text)}</span>`;

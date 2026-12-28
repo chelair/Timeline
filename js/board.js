@@ -475,7 +475,7 @@ const Board = (() => {
   }
   document.addEventListener('keydown', (e) => {
     if (
-      !ui.board ||
+      ui.mode !== 'board' ||
       ui.page !== 'timeline' ||
       drawer.open ||
       saving ||

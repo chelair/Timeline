@@ -24,7 +24,7 @@ const unique = (values) => [...new Set(values.filter(Boolean))];
 const pickRole = () => filter('role', '全部角色', labels(data.roles));
 const pickGate = () => filter('gate', '全部节点', gateLabels());
 function ownerCell(r) {
-  return pair(domainName(r.type, r.item), ownerName(r.role));
+  return pair(domainName(r.type, r.item), roleLabel(r.role)) + ownerTree(r.role);
 }
 const match = (key, value) => !ui.filters[key] || ui.filters[key] === String(value);
 const matchPoint = (x) => !ui.filters.gate || Engine.atGate(x, ui.filters.gate);
@@ -42,7 +42,7 @@ const entityNames = {
 };
 function reviewBadge(g) {
   const v = g.review;
-  return badge(v.label, g.actual ? 'green' : v.stop.length ? 'red' : v.riskOnly ? 'orange' : 'blue');
+  return badge(v.label, g.passed ? 'green' : v.stop.length ? 'red' : v.riskOnly ? 'orange' : 'blue');
 }
 function flowInfo(row) {
   const f = row.flow;
@@ -333,6 +333,8 @@ function settingsView() {
   const { project, gates } = data;
   return `<form id="settings" class="settings merged-settings">
     <section class="panel wide">${panelTitle('TR 过点计划 · TR 评审委员会', button('go/timeline', '查看排期', 'link'))}
+      <div class="handover-bar"><span>${data.network.handover ? '接手时已过 ' + esc(data.network.handover.passedThrough) + ' · ' + esc(data.network.handover.ref) : '中途接手项目可登记已过节点，实际日期可后补。'}</span>
+        ${button('project-handover', '设置接手阶段', 'link')}</div>
       ${table(
         ['评审点', '阶段名称', '计划日期', '实际过点日期', '当前 DI', 'DI 预警目标', '准入检查'],
         gates.map(
@@ -340,14 +342,12 @@ function settingsView() {
             `<tr>${cells(['<b>' + esc(g.id) + '</b>', field('stage' + i, '', g.name), field('plan' + i, '', g.plan, 'date'), field('actual' + i, '', g.actual, 'date', '', false), badge(model.gates[i].di, model.gates[i].di >= model.gates[i].diTarget ? 'orange' : 'gray'), field('target' + i, '', g.diTarget ?? 15, 'number', 'step="0.1"'), button('gate/' + g.id, reviewBadge(model.gates[i]), 'link')])}</tr>`
         )
       )}
-      <div class="footnote">DI 仅统计未关闭问题。致命 × 10、严重 × 3、一般 × 1、提示 × 0.1。达到目标仅预警。实际日期留空表示尚未过点。</div>
+      <div class="footnote">DI 仅统计未关闭问题。致命 × 10、严重 × 3、一般 × 1、提示 × 0.1。达到目标仅预警。接手时已过的节点允许暂缺实际日期。</div>
     </section>
     <section class="panel wide">${panelTitle('项目参数')}
       <div class="form-grid">
       ${field('name', '项目名称', project.name)}
-      ${field('type', '版本类型', project.type)}
-      ${field('strategy', '试制策略', project.strategy)}
-      <label class="toggle"><input type="checkbox" name="demo" ${project.demo ? 'checked' : ''}>显示示例项目标记</label>
+      ${field('background', '项目背景', project.background, 'textarea', 'placeholder="项目目标、客户需求或开发范围"', false)}
       </div>
     </section>
     <section class="panel wide">${panelTitle('预警规则')}

@@ -1,14 +1,16 @@
 function networkToolbar() {
   const count = Dependencies.differences(data).length;
+  const milestones = ui.mode === 'milestones';
   return `<div class="network-toolbar">
     <div class="segments mode">
-      ${button('net-mode/dates', icon('gantt', 16) + '计划排期', ui.board ? '' : 'chosen')}
-      ${button('net-mode/board', icon('share', 16) + '节点编辑', ui.board ? 'chosen' : '')}
+      ${button('net-mode/milestones', icon('target', 16) + '里程碑', milestones ? 'chosen' : '')}
+      ${button('net-mode/dates', icon('gantt', 16) + '计划排期', ui.mode === 'dates' ? 'chosen' : '')}
+      ${button('net-mode/board', icon('share', 16) + '节点编辑', ui.mode === 'board' ? 'chosen' : '')}
     </div>
     <div class="right">
-      ${button('net-baseline', '初始依赖' + (count ? ' · ' + count + ' 项调整' : ''), 'btn')}
+      ${milestones ? button('ms-new-track/pack', icon('plus', 15) + '新增时间轴') : button('net-baseline', '初始依赖' + (count ? ' · ' + count + ' 项调整' : ''), 'btn')}
       ${button('net-interface', icon('upload', 15) + '活动导入')}
-      ${button('new/activity', icon('plus', 16) + '新增活动', 'btn primary')}
+      ${milestones ? button('ms-new-event/pack', icon('plus', 16) + '新增事件', 'btn primary') : button('new/activity', icon('plus', 16) + '新增活动', 'btn primary')}
     </div>
   </div>`;
 }
@@ -86,7 +88,14 @@ document.getElementById('activity-file').addEventListener('change', async (event
   if (!file) return;
   input.value = '';
   try {
-    const packet = JSON.parse((await file.text()).replace(/^\uFEFF/, ''));
+    previewPacket(JSON.parse((await file.text()).replace(/^\uFEFF/, '')));
+  } catch (error) {
+    showDrawer('本次未导入', '<p class="red">' + esc(error.message) + '</p>');
+  }
+});
+function previewPacket(original, passedThrough = '') {
+  try {
+    const packet = passedThrough ? { ...original, handover: { passedThrough, ref: '导入预览时确认' } } : original;
     const plan = packet.format === ProjectPlan.format;
     const { changes, skipped } = ActivityIO.preview(data, packet);
     pendingPacket = packet;
@@ -97,20 +106,25 @@ document.getElementById('activity-file').addEventListener('change', async (event
       <p>${changes.length} 项将写入，${skipped} 项已存在且无需更新。</p>
       <p>${plan ? '请核对前置与基线的变化。初始依赖、实绩和人工备注不会被改写。' : '既有依赖、节点位置与人工备注保持不变。'}</p>
       ${plan && changes.length ? button('export', '先导出当前项目备份', 'link') : ''}</div>
+      ${(plan || packet.kind === 'guide') && !data.network.handover && !original.handover ? handoverField(data.gates, passedThrough) : ''}
       ${join(changes, (c) => `<div class="baseline-row"><b>${esc(c.name)}</b><p>${esc(c.detail)}</p><small>${esc(c.id)} · ${esc(c.ref)}</small></div>`)}
       <div class="io-actions">${button(plan ? 'close' : 'net-interface', '返回')}${changes.length ? button('net-apply', '确认写入 ' + changes.length + ' 项', 'btn primary') : ''}</div>`
     );
+    const selection = drawer.querySelector('[name=passedThrough]');
+    if (selection) selection.onchange = () => previewPacket(original, selection.value);
   } catch (error) {
+    pendingPacket = null;
     showDrawer(
       '本次未导入',
       `<p class="red">${esc(error.message)}</p><p class="hint">当前项目未改动。请修正增量文件后重试。</p><div class="io-actions">${button('net-interface', '返回导入')}</div>`
     );
   }
-});
+}
 function networkAction(action, id) {
   switch (action) {
     case 'net-mode':
-      ui.board = id === 'board';
+      ui.mode = id;
+      ui.scroll = null;
       localStorage.setItem('pack.timeline.mode', id);
       render();
       break;

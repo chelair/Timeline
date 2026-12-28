@@ -48,8 +48,9 @@ const Engine = (() => {
       reviewDays = 7;
     const enabled = (group) => !data.disabledRules.includes(group);
     const left = (day) => Calendar.days(today, day);
-    const gates = data.gates.map((g) => ({ ...g, days: left(g.plan) }));
-    const next = gates.find((g) => !g.actual);
+    const through = ProjectPlan.handoverIndex(data);
+    const gates = data.gates.map((g, i) => ({ ...g, days: left(g.plan), passed: !!g.actual || i <= through }));
+    const next = gates.find((g) => !g.passed);
     const current = next || gates.at(-1);
     const objects = new Map();
     const register = (row) => {
@@ -93,7 +94,8 @@ const Engine = (() => {
         ? groups[item.source].filter((r) => atGate(r.item, item.gate) && (!item.docId || item.docId === r.id))
         : [];
       const children = item.docId ? related : related.filter((r) => required(r.item));
-      const done = item.source ? related.length > 0 && children.every((x) => x.done) : item.progress === 100;
+      const inherited = item.inherited && !related.length;
+      const done = item.source ? inherited || (related.length > 0 && children.every((x) => x.done)) : item.progress === 100;
       const sum = (key) => children.reduce((n, c) => n + c.item[key], 0);
       let percent = item.source
         ? done
@@ -101,11 +103,11 @@ const Engine = (() => {
           : pct(children.filter((x) => x.done).length, children.length)
         : item.progress;
       let measure = '';
-      if (item.source === 'batch') {
+      if (item.source === 'batch' && !inherited) {
         percent = pct(sum('produced'), sum('qty'));
         measure = '已产';
       }
-      if (item.source === 'test') {
+      if (item.source === 'test' && !inherited) {
         percent = pct(sum('passed'), sum('total'));
         measure = '通过';
       }
@@ -113,6 +115,7 @@ const Engine = (() => {
         type: 'activity',
         item,
         children,
+        inherited,
         excludedOnly: !!related.length && !children.length,
         done,
         percent,
@@ -147,7 +150,7 @@ const Engine = (() => {
       gate.row = register({
         type: 'gate',
         item: { ...gate, gate: gate.id, name: gate.id + ' ' + gate.name, role: 'pm', due: gate.plan },
-        done: !!gate.actual,
+        done: gate.passed,
         percent: gate.percent,
         status: gate.review.label,
       });
@@ -283,7 +286,7 @@ const Engine = (() => {
     for (const gate of gates) {
       gate.di = Workflow.di(groups.issue.filter((r) => r.gate === gate.id && !r.done));
       gate.diTarget ??= 15;
-      if (gate.actual) continue;
+      if (gate.passed) continue;
       const open = gate.entries.filter((e) => !e.done);
       if (enabled('issue') && gate.di >= gate.diTarget)
         flag(

@@ -19,9 +19,9 @@ function hero() {
     <div class="milestones">
       ${join(gates, (g, i) => {
         const prev = gates[i - 1];
-        const fill = g.actual
+        const fill = g.passed
           ? 100
-          : g === next && prev
+          : g === next && prev?.actual && prev.actual < g.plan
             ? Math.min(
                 100,
                 Math.max(
@@ -30,11 +30,11 @@ function hero() {
                 )
               )
             : 0;
-        return `<button data-action="gate/${esc(g.id)}" class="milestone ${g.actual ? 'done' : g === next ? 'next' : ''}" title="计划 ${g.plan} · ${g.actual ? '实际 ' + g.actual : '待过点'}">
+        return `<button data-action="gate/${esc(g.id)}" class="milestone ${g.passed ? 'done' : g === next ? 'next' : ''}" title="计划 ${g.plan} · ${gateState(g)}">
           ${i ? `<span class="track"><i style="width:${fill}%"></i></span>` : ''}
-          <span class="node">${g.actual ? icon('check', 14) : ''}</span>
+          <span class="node">${g.passed ? icon('check', 14) : ''}</span>
           <span class="m-title">${esc(g.id)} <em>${esc(g.name)}</em></span>
-          <small>${(g.actual || g.plan).replaceAll('-', '.')} ${g.actual ? '' : '计划'}</small>
+          <small>${g.passed && !g.actual ? '已过 · 日期待补' : (g.actual || g.plan).replaceAll('-', '.') + (g.actual ? '' : ' 计划')}</small>
         </button>`;
       })}
     </div>
