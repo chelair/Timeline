@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>试制与送测 · 虚构项目核对表</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        font:
+          14px/1.65 'Segoe UI',
+          'Microsoft YaHei UI',
+          sans-serif;
+        color: #172943;
+        background: #f4f7fc;
+        --blue: #215fe9;
+        --line: #dce5f2;
+      }
+      body,
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      body {
+        width: min(1140px, 94%);
+        margin: 32px auto 60px;
+      }
+      header,
+      section,
+      aside {
+        border-radius: 14px;
+        border: 1px solid var(--line);
+        background: white;
+        padding: 22px 26px;
+      }
+      header {
+        background: linear-gradient(112deg, #0e2d64, #1c55b0);
+        color: white;
+        border: 0;
+      }
+      header small {
+        color: #d4e6ff;
+        letter-spacing: 1px;
+      }
+      h1 {
+        font-size: 24px;
+        margin: 6px 0 8px;
+      }
+      h2 {
+        font-size: 17px;
+      }
+      header p {
+        color: #edf5ff;
+      }
+      main {
+        display: grid;
+        grid-template-columns: 1.8fr 1fr;
+        gap: 18px;
+        margin-top: 18px;
+        align-items: start;
+      }
+      section + section {
+        margin-top: 18px;
+      }
+      aside {
+        position: sticky;
+        top: 18px;
+      }
+      aside h2 {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      small,
+      .hint {
+        font-size: 13px;
+        color: #687b96;
+      }
+      .hint {
+        margin: 6px 0 12px;
+      }
+      article {
+        padding: 17px 0;
+        border-top: 1px solid var(--line);
+      }
+      article:last-child {
+        padding-bottom: 0;
+      }
+      strong {
+        font-weight: 600;
+      }
+      .num {
+        color: var(--blue);
+        margin-right: 9px;
+      }
+      .options,
+      .actions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin: 10px 0;
+      }
+      label,
+      button {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 10px;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        cursor: pointer;
+        font: inherit;
+        font-size: 13px;
+        background: white;
+        color: #3a4a64;
+      }
+      label:has(:checked) {
+        background: #eef4ff;
+        border-color: #92b6ff;
+        color: #174cc4;
+      }
+      button:hover,
+      label:hover {
+        border-color: #6697fe;
+      }
+      input {
+        margin: 0;
+        accent-color: var(--blue);
+      }
+      textarea {
+        padding: 10px 12px;
+        resize: vertical;
+        display: block;
+        width: 100%;
+        font: inherit;
+        font-size: 13px;
+        color: inherit;
+        border: 1px solid #d1dcec;
+        border-radius: 8px;
+        min-height: 44px;
+      }
+      textarea:focus {
+        outline: 2px solid #aac6ff;
+      }
+      #summary {
+        background: #f7faff;
+        min-height: 250px;
+        height: 35vh;
+      }
+      #copy {
+        color: white;
+        background: var(--blue);
+        border-color: var(--blue);
+      }
+      #state {
+        color: #087954;
+        min-height: 21px;
+        font-size: 13px;
+      }
+      .example {
+        background: #f4f7fc;
+        border-left: 3px solid #7faafa;
+        padding: 12px 16px;
+        margin: 12px 0 16px;
+        color: #455b79;
+      }
+      .example b {
+        color: #143e7a;
+      }
+      a {
+        color: var(--blue);
+      }
+      @media (max-width: 820px) {
+        body {
+          margin-top: 12px;
+        }
+        main {
+          grid-template-columns: 1fr;
+        }
+        aside {
+          position: static;
+        }
+        header,
+        section,
+        aside {
+          padding: 18px;
+        }
+        h1 {
+          font-size: 20px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <small>PACK 开发台　/　虚构项目 · TR4A 至 TR5</small>
+      <h1>小批试制到送测，哪些工作可以并行？</h1>
+      <p>假设共试制 12 台，A 批 8 台、B 批 4 台。A 批物料已齐，B 批还缺一种连接器。产线调试已完成。</p>
+    </header>
+    <main>
+      <div>
+        <section>
+          <h2>先核对三条依赖</h2>
+          <p class="hint">按虚构情景选择你希望系统如何判断，可跳过，也可以直接写自己的规则。每题单独判断。</p>
+          <div id="questions"></div>
+        </section>
+        <section>
+          <h2>补充关系和报告口径 <small>选填</small></h2>
+          <p class="hint">如果遗漏关键活动，或箭头只表示建议顺序，可以补充一句。</p>
+          <textarea
+            id="extra"
+            rows="2"
+            aria-label="补充关系"
+            placeholder="例如：产线调试 → 小批试制。前置未完成时可以备料，但不能开始试制。"
+          ></textarea>
+          <div class="example">
+            <b>虚构周报</b>　A 批 8 台已送测。B 批缺连接器，预计晚 3 天。采购代表跟进。<br />
+            <b>虚构月报</b>　本月试制完成 8 / 12 台。SIT 已启动，TR5 有延期风险。
+          </div>
+          <textarea
+            id="reports"
+            rows="3"
+            aria-label="报告口径"
+            placeholder="周报和月报需要保留哪些字段？同一事项进度不同，按日期、来源还是人工确认？"
+          ></textarea>
+        </section>
+      </div>
+      <aside>
+        <h2>待分享的文字<small id="count"></small></h2>
+        <p class="hint">只填虚构条件和通用规则。请勿填写内网原文、真实项目名、人员、供应商或内部编号。</p>
+        <textarea readonly id="summary" aria-label="回答预览" placeholder="回答后在这里核对文字。"></textarea>
+        <div class="actions">
+          <button id="copy">复制回答</button><button id="download">保存为 TXT</button
+          ><button id="clear">清空</button>
+        </div>
+        <div id="state" role="status"></div>
+        <p class="hint">
+          本页离线使用，回答仅留在当前页面，不会提交或改动项目。离开前可复制或保存，检查后再自行决定分享哪些内容。
+        </p>
+      </aside>
+    </main>
+    <script>
+      const cases = [
+        [
+          '物料齐套 → 小批试制',
+          'B 批缺料时，A 批可以开工吗？',
+          ['可以，按批次判断', '需要两批全部齐套', '取决于缺料类别'],
+          '例如：只标记 B 批受阻，A 批保持可开工。',
+        ],
+        [
+          '小批试制 → SIT',
+          '假设 A 批已产出，FAI 仍在评审。SIT 可以开始吗？',
+          ['A 批样机满足要求就可启动', '须先通过 FAI', '按测试类别分别判断'],
+          '例如：允许部分用例先测，正式验收等 FAI 通过。',
+        ],
+        [
+          'SIT → TR5',
+          '假设用例都通过了，测试报告还在评审。TR5 应如何显示？',
+          ['可准备评审，未就绪', '评审准备也要等待', '可以带风险过点'],
+          '例如：可以整理材料，报告通过并归档后才计入就绪。',
+        ],
+      ];
+      const $ = (id) => document.getElementById(id);
+      $('questions').innerHTML = cases
+        .map(
+          ([name, question, options, hint], i) => `<article>
+  <strong><span class="num">0${i + 1}</span>${name}</strong>
+  <p>${question}</p>
+  <div class="options">${[...options, '暂不确定'].map((option) => `<label><input name="q${i}" type="radio" value="${option}">${option}</label>`).join('')}</div>
+  <textarea id="note${i}" rows="1" aria-label="${name}补充" placeholder="${hint}"></textarea></article>`
+        )
+        .join('');
+      function update() {
+        const lines = [];
+        cases.forEach(([name], i) => {
+          const choice = document.querySelector('input[name=q' + i + ']:checked')?.value;
+          const response = [choice, $('note' + i).value.trim()].filter(Boolean).join('。');
+          if (response) lines.push(i + 1 + '. ' + name + ' — ' + response);
+        });
+        $('count').textContent = lines.length + ' / 3 项已回答';
+        if ($('extra').value.trim()) lines.push('补充关系 — ' + $('extra').value.trim());
+        if ($('reports').value.trim()) lines.push('报告口径 — ' + $('reports').value.trim());
+        $('summary').value = lines.length
+          ? ['虚构项目规则核对 · A 批 8 台，B 批 4 台', ...lines].join('\n\n')
+          : '';
+        $('copy').disabled = $('download').disabled = !lines.length;
+        $('state').textContent = '';
+      }
+      document.addEventListener('input', update);
+      $('copy').onclick = async () => {
+        try {
+          await navigator.clipboard.writeText($('summary').value);
+          $('state').textContent = '已复制，可粘贴到对话中。';
+        } catch {
+          $('summary').select();
+          $('state').textContent = '文字已选中，请手动复制。';
+        }
+      };
+      $('download').onclick = () => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(
+          new Blob(['\uFEFF', $('summary').value], { type: 'text/plain;charset=utf-8' })
+        );
+        a.download = '虚构项目规则核对.txt';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      };
+      $('clear').onclick = () => {
+        if (!$('summary').value || !confirm('清空本页填写的回答？')) return;
+        document.querySelectorAll('input').forEach((input) => (input.checked = false));
+        document.querySelectorAll('textarea').forEach((input) => (input.value = ''));
+        update();
+      };
+      update();
+    </script>
+  </body>
+</html>
