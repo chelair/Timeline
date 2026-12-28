@@ -65,7 +65,11 @@ function metrics() {
       '试制直通率',
       made && Math.round(sum(batches, (x) => x.yieldRate * x.produced) / made),
       made,
-      '目标 ≥ ' + data.rules.minYield + '%',
+      batches.some((b) => b.item.minYield != null)
+        ? '低于各自目标 ' +
+          batches.filter((b) => b.item.yieldRate < (b.item.minYield ?? data.rules.minYield)).length +
+          ' 项'
+        : '目标 ≥ ' + data.rules.minYield + '%',
     ],
     ['test', '测试通过率', total && Engine.pct(passed, total), total, '已通过 ' + passed + ' / ' + total + ' 项'],
     [
@@ -98,11 +102,11 @@ function taskList(tasks) {
       button(
         openRow(r),
         `<div class="task-icon ${r.type}">${icon(r.type === 'activity' ? lanes[r.item.lane][1] : pages[r.type][1], 18)}</div>
-     <div class="row-info"><b>${esc(r.name)}</b><small>${esc(r.gate)}<i>·</i>${rowLabel(r)}<i>·</i>${esc(r.status)}</small></div>
+     <div class="row-info"><b>${esc(r.name)}</b><small>${esc(responsibility(r))}</small></div>
      <span class="deadline">${dueText(r.due)}</span>${icon('right', 15)}`,
         'list-row'
       )
-    ) || empty('当前角色暂无待办')
+    ) || empty('当前节点暂无待办')
   );
 }
 function alertList(alerts) {
@@ -111,7 +115,7 @@ function alertList(alerts) {
       button(
         'alert/' + a.row.key,
         `${riskBadge(a.level)}<div class="row-info"><b>${esc(a.row.name)}<i class="sep">·</i>${esc(a.reason)}</b>
-     <small>${esc(a.row.gate)}<i>·</i>${rowLabel(a.row)}<i>·</i>${esc(person(a.role))}</small></div>
+     <small>${esc(a.row.gate)}<i>·</i>${esc(responsibility(a.row))}</small></div>
      <span class="deadline">${dueText(a.due)}</span>${icon('right', 15)}`,
         'list-row'
       )
@@ -142,6 +146,10 @@ function overview() {
   const di = issues.reduce((n, r) => n + r.item.di, 0);
   return (
     hero() +
+    (!data.project.demo
+      ? `<section class="panel plan-intro"><div><b>全项目 · ${data.activities.length} 个活动节点 · ${data.doc.length} 项交付件 · ${data.batch.length} 项生产任务 · ${data.test.length} 组测试</b>
+      <small>${data.network.lastPlan ? '最近导入 ' + esc(data.network.lastPlan.documentId + ' / ' + data.network.lastPlan.revision) + '。下方指标按 ' + esc(current.id) + ' 统计。' : '可录入角色与基线，或导出配置交给内网 AI 按指导书填写。请核对预置日期与阈值。'}</small></div>${button('go/plan', '打开项目配置' + icon('right', 15), 'btn primary')}</section>`
+      : '') +
     metricCards() +
     `<div class="overview-lists">
     <section class="panel">
@@ -149,7 +157,7 @@ function overview() {
       ${alertList(open.slice(0, 4))}
     </section>
     <section class="panel">
-      ${panelTitle('我的待办 <span class="small-count">' + tasks.length + '</span>', actionLink('tasks', '查看全部'), 'clipboard')}
+      ${panelTitle(esc(current.id) + ' 过点跟进 <span class="small-count">' + tasks.length + '</span>', actionLink('gate/' + current.id, '查看准入项'), 'clipboard')}
       ${taskList(tasks.slice(0, 4))}
     </section>
   </div>

@@ -1,4 +1,4 @@
-// 引擎不修改原始记录。每次保存后从同一份明细重算总览、时间线、待办与预警。
+// compute 只读，reconcile 在保存时同步预警处置状态。
 const Engine = (() => {
   const types = ['material', 'batch', 'test', 'doc', 'issue'];
   const ruleLabels = {
@@ -41,7 +41,7 @@ const Engine = (() => {
   }
 
   function compute(data, today = Calendar.today()) {
-    const { rules, role } = data;
+    const { rules } = data;
     const enabled = (group) => !data.disabledRules.includes(group);
     const left = (day) => Calendar.days(today, day);
     const gates = data.gates.map((g) => ({ ...g, days: left(g.plan) }));
@@ -85,8 +85,10 @@ const Engine = (() => {
       });
     }
     const acts = data.activities.map((item) => {
-      const related = item.source ? groups[item.source].filter((r) => r.gate === item.gate) : [];
-      const children = related.filter((r) => r.item.required !== '可选');
+      const related = item.source
+        ? groups[item.source].filter((r) => r.gate === item.gate && (!item.docId || item.docId === r.id))
+        : [];
+      const children = item.docId ? related : related.filter((r) => r.item.required !== '可选');
       const done = item.source ? related.length > 0 && children.every((x) => x.done) : item.progress === 100;
       const sum = (key) => children.reduce((n, c) => n + c.item[key], 0);
       let percent = item.source
@@ -123,6 +125,14 @@ const Engine = (() => {
     }
     const leaves = [...objects.values()].filter((o) => !o.item.source);
     const rolledUp = new Set(acts.flatMap((a) => a.children));
+    // 上图的交付件只呈现一张明细卡，已有节点汇总时不能再计一次准入。
+    for (const a of acts.filter((a) => a.item.docId)) {
+      if (
+        a.children[0]?.item.required === '可选' ||
+        acts.some((r) => r.item.source === 'doc' && !r.item.docId && r.gate === a.gate)
+      )
+        rolledUp.add(a);
+    }
     for (const gate of gates) {
       gate.entries = [...objects.values()].filter(
         (r) => r.gate === gate.id && !rolledUp.has(r) && r.item.required !== '可选'
@@ -164,10 +174,11 @@ const Engine = (() => {
     for (const row of leaves) {
       const { type, item: x, done, days } = row;
       const warn = (...args) => flag(row, ...args);
-      if (enabled(type) && type === 'batch' && x.yieldRate != null && x.yieldRate < rules.minYield)
+      const target = x.minYield ?? rules.minYield;
+      if (enabled(type) && type === 'batch' && x.yieldRate != null && x.yieldRate < target)
         warn(
           2,
-          '直通率 ' + x.yieldRate + '%，低于目标 ' + rules.minYield + '%',
+          '直通率 ' + x.yieldRate + '%，低于目标 ' + target + '%',
           '复盘不良工序，安排改善验证后更新直通率。'
         );
       if (done) continue;
@@ -280,10 +291,15 @@ const Engine = (() => {
       if (a.status === '关闭' && a.level > data.handling[a.row.key].level) a.status = '打开';
     }
     const byDue = (a, b) => a.due.localeCompare(b.due);
-    const mineFirst = (a, b) => Number(b.role === role) - Number(a.role === role);
-    alerts.sort((a, b) => b.level - a.level || mineFirst(a, b) || byDue(a, b));
+    alerts.sort((a, b) => b.level - a.level || byDue(a, b));
     const open = alerts.filter((a) => a.status !== '关闭');
-    const tasks = leaves.filter((r) => !r.done && r.role === role).sort(byDue);
+    // 过点跟进与准入清单用同一组记录。优先显示不可报备项、风险等级和临期事项。
+    const pending = next ? next.entries.filter((r) => !r.done) : [];
+    const isStop = (r) =>
+      next.review.stop.includes(r) || r.children?.some((c) => next.review.stop.includes(c)) || false;
+    const tasks = pending.sort(
+      (a, b) => Number(isStop(b)) - Number(isStop(a)) || b.level - a.level || byDue(a, b)
+    );
     return {
       today,
       gates,
@@ -300,5 +316,15 @@ const Engine = (() => {
       tasks,
     };
   }
-  return { compute, pct, types, ruleLabels };
+  // 无论页面保存还是本机接口导入，都按当前事实清理已解除的预警。
+  function reconcile(project) {
+    const model = compute(project);
+    for (const key of Object.keys(project.handling)) {
+      const active = model.objects.get(key)?.alert;
+      if (active) project.handling[key].status = active.status;
+      else delete project.handling[key];
+    }
+    return model;
+  }
+  return { compute, reconcile, pct, types, ruleLabels };
 })();

@@ -15,7 +15,7 @@ function networkToolbar() {
 function originLabel(origin) {
   return typeof origin === 'string'
     ? origin
-    : ActivityIO.kinds[origin.kind] +
+    : (origin.kind === 'plan' ? '项目配置' : ActivityIO.kinds[origin.kind]) +
         ' · ' +
         origin.documentId +
         ' / ' +
@@ -64,6 +64,8 @@ function interfaceView() {
     '活动导入与接口',
     `
     <div class="info-box"><b>${esc(data.project.name)}</b><p>当前共 ${data.activities.length} 个活动</p><small>项目 ID &nbsp; ${esc(data.network.projectId)}</small></div>
+    <h3>按指导书配置整个项目</h3>
+    <p>在${actionLink('go/plan', '项目配置')}中导出并更新角色、排期、当前连线、评审组织和测试或试制基线。下方的活动增量适合追加资料与导入周月报。</p>
     <h3>用虚构项目核对依赖</h3>
     <p>不需要提供内网文档。可用虚构的两批试制示例说明开工、送测和过点规则，回答与项目数据分开。</p>
     <div class="io-actions"><a class="link" href="docs/project-review.html" target="_blank" rel="noopener">打开离线核对表 ↗</a></div>
@@ -73,7 +75,7 @@ function interfaceView() {
     <h3>2. 选择整理后的增量 JSON</h3>
     <p>指导书可新增活动、初始连线和交付件，补充空缺责任人。周报、月报可更新活动摘要、手填进度和总览中的报告章节。已调整的连线会保留。</p>
     <div class="io-actions">${button('net-file', icon('upload', 16) + '选择 JSON 并预览', 'btn primary')}</div>
-    <p class="hint">此入口接收 pack-activities/1 格式。原始 Word、Excel 和邮件需要先转换。完整备份的还原入口位于项目设置。</p>`
+    <p class="hint">此入口接收 pack-activities/1 和 pack-plan/1 格式。原始 Word、Excel 和邮件需要先转换。完整备份的还原入口位于项目设置。</p>`
   );
 }
 let pendingPacket;
@@ -83,17 +85,19 @@ document.getElementById('activity-file').addEventListener('change', async (event
   if (!file) return;
   input.value = '';
   try {
-    const packet = JSON.parse(await file.text());
+    const packet = JSON.parse((await file.text()).replace(/^\uFEFF/, ''));
+    const plan = packet.format === ProjectPlan.format;
     const { changes, skipped } = ActivityIO.preview(data, packet);
     pendingPacket = packet;
     showDrawer(
-      '预览活动增量',
-      `<div class="info-box"><b>${esc(ActivityIO.kinds[packet.kind])} · ${esc(packet.documentId)}</b>
+      plan ? '预览项目配置' : '预览活动增量',
+      `<div class="info-box"><b>${esc(plan ? data.project.name : ActivityIO.kinds[packet.kind])} · ${esc(packet.documentId)}</b>
       <p>版本 ${esc(packet.revision)} · ${esc(packet.date)}</p>
       <p>${changes.length} 项将写入，${skipped} 项已存在且无需更新。</p>
-      <p>既有依赖、节点位置与人工备注保持不变。</p></div>
+      <p>${plan ? '请核对前置与基线的变化。初始依赖、实绩和人工备注不会被改写。' : '既有依赖、节点位置与人工备注保持不变。'}</p>
+      ${plan && changes.length ? button('export', '先导出当前项目备份', 'link') : ''}</div>
       ${join(changes, (c) => `<div class="baseline-row"><b>${esc(c.name)}</b><p>${esc(c.detail)}</p><small>${esc(c.id)} · ${esc(c.ref)}</small></div>`)}
-      <div class="io-actions">${button('net-interface', '返回')}${changes.length ? button('net-apply', '确认写入 ' + changes.length + ' 项', 'btn primary') : ''}</div>`
+      <div class="io-actions">${button(plan ? 'close' : 'net-interface', '返回')}${changes.length ? button('net-apply', '确认写入 ' + changes.length + ' 项', 'btn primary') : ''}</div>`
     );
   } catch (error) {
     showDrawer(
@@ -145,7 +149,7 @@ function networkAction(action, id) {
     case 'net-apply': {
       const result = ActivityIO.preview(data, pendingPacket);
       data = result.project;
-      if (pendingPacket.kind === 'guide') Board.clear();
+      if (pendingPacket.kind === 'guide' || pendingPacket.format === ProjectPlan.format) Board.clear();
       pendingPacket = null;
       ui.filters = {};
       drawer.close();

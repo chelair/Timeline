@@ -9,15 +9,18 @@
   <link rel="stylesheet" href="css/views.css">
   <link rel="stylesheet" href="css/timeline.css">
   <link rel="stylesheet" href="css/board.css">
+  <link rel="stylesheet" href="css/projects.css">
 </head>
-<body>
+<body spellcheck="false">
   <div id="app"></div>
   <dialog id="drawer"></dialog>
+  <dialog id="storage-error" aria-labelledby="storage-title"></dialog>
   <div id="toast" role="status"></div>
   <input type="file" id="import-file" accept=".json,application/json" hidden>
   <input type="file" id="activity-file" accept=".json,application/json" hidden>
   <script src="js/dependencies.js"></script>
   <script src="js/store.js"></script>
+  <script src="js/workspace.js"></script>
   <script src="js/workflow.js"></script>
   <script src="js/engine.js"></script>
   <script src="js/components.js"></script>
@@ -26,9 +29,11 @@
   <script src="js/views.js"></script>
   <script src="js/editor.js"></script>
   <script src="js/activity-io.js"></script>
+  <script src="js/project-plan.js"></script>
   <script src="js/wire-routing.js"></script>
   <script src="js/board.js"></script>
   <script src="js/network-ui.js"></script>
+  <script src="js/projects.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

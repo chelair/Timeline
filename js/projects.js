@@ -1,0 +1,220 @@
+// 项目切换同时切换保存位置、视图筛选和撤销历史。
+function openProject(entry) {
+  loadCurrent(entry);
+  ui.zoom = 'fit';
+  go('overview');
+  notify('已打开「' + data.project.name + '」');
+}
+
+async function switchProject(project, version = 0, restore = false) {
+  Store.managerView(project);
+  const revision = await Workspace.write(project, version, '新建项目', restore);
+  openProject({ project, revision });
+}
+
+async function projectList() {
+  const projects = await Workspace.list();
+  showDrawer(
+    '我的项目',
+    `<div class="inline">
+    ${button('project-new', icon('plus', 16) + '新建项目', 'btn primary')}
+    ${button('import', icon('upload', 16) + '导入项目备份')}</div>
+    <h3>本机项目 · ${projects.length}</h3>
+    ${join(
+      projects,
+      (p) => `<button type="button" class="project-option" data-project="${esc(p.id)}">
+      ${icon('folder', 20)}<span><b>${esc(p.name)}</b><small>${p.demo ? '示例项目' : '自建项目'} · ${p.count} 个活动 · ${esc(p.id.slice(0, 8))}</small></span>
+      ${p.id === data.network.projectId ? badge('当前', 'blue') : icon('right', 16)}</button>`
+    )}
+    <p class="hint">${Workspace.hint} 换电脑前可在项目设置中逐个导出备份。</p>`
+  );
+  for (const b of drawer.querySelectorAll('[data-project]'))
+    b.onclick = async () => {
+      try {
+        openProject(await Workspace.read(b.dataset.project));
+      } catch (error) {
+        alert(error.message);
+      }
+    };
+}
+
+async function projectAction(action, id) {
+  switch (action) {
+    case 'project-list':
+      return projectList();
+    case 'project-history': {
+      const versions = await Workspace.history(data.network.projectId);
+      return showDrawer(
+        '版本历史',
+        `<div class="info-box"><b>${esc(data.project.name)}</b>
+        <p>本机保留最近 30 次保存。下载所需版本后，可在项目设置中导入该备份。还原会新增一个版本。</p></div>
+        ${join(
+          versions,
+          (v) => `<div class="baseline-row">
+        <b>v${v.revision} · ${esc(v.reason)}</b> ${v.revision === revision ? badge('当前页面', 'blue') : ''}
+        <p>${new Date(v.savedAt).toLocaleString('zh-CN')} &nbsp; ${button('project-snapshot/' + v.revision, '下载备份', 'link')}</p></div>`
+        )}`
+      );
+    }
+    case 'project-snapshot': {
+      const { project } = await Workspace.snapshot(data.network.projectId, id);
+      return Store.export(project, project.project.name + '-v' + id);
+    }
+    case 'project-new':
+      return showDrawer(
+        '新建项目',
+        `
+        ${field('name', '项目名称', '', 'text', 'placeholder="输入项目名称" maxlength="80"')}
+        ${field('start', '项目启动日', model.today, 'date')}
+        <h3>选择起点</h3>
+        <label class="project-template"><input name="template" type="radio" value="scaffold" checked>
+          <span><b>示例框架</b><small>按启动日平移示例排期，保留活动和依赖。人员、实绩、测试、试制和交付件明细留空。</small></span></label>
+        <label class="project-template"><input name="template" type="radio" value="empty">
+          <span><b>空白项目</b><small>只预置角色、TR 里程碑和默认阈值。可以从指导书建立活动和初始连线。</small></span></label>
+        <p class="hint">新项目单独保存。预置排期与阈值均可修改。</p>`,
+        'project-new',
+        '创建并打开'
+      );
+    case 'project-activities':
+    case 'project-deliverables':
+    case 'project-batches':
+    case 'project-tests':
+      ui.filters = { section: action.slice(8), role: id };
+      render();
+      return;
+    case 'project-tab':
+      ui.filters = { section: id };
+      render();
+      return;
+    case 'project-role': {
+      const [label, personName] = data.roles[id] || ['', ''];
+      return showDrawer(
+        id ? '编辑角色' : '新增角色',
+        `
+        ${field('label', '角色名称', label)}
+        ${field('person', '责任人（可留空）', personName, 'text', 'placeholder="待分配"', false)}
+        ${id ? `<p class="hint">角色 ID · ${esc(id)}。修改后关联的活动和交付件会同步显示。</p>` : ''}`,
+        'project-role/' + (id || '')
+      );
+    }
+    case 'project-export':
+      return Store.export(ProjectPlan.export(data), '项目配置-' + data.project.name);
+    case 'project-guide':
+      return showDrawer(
+        '让 AI 按指导书填写',
+        `<div class="info-box"><b>${esc(data.project.name)}</b><p>项目 ID · ${esc(data.network.projectId)}</p></div>
+        <h3>1. 导出当前项目的计划</h3>
+        <p>配置含角色、人名、活动、依赖与基线。请仅在有权处理资料的环境内使用。</p>
+        <div class="io-actions">${button('project-export', icon('download', 16) + '导出配置')}<a class="link" href="docs/project-plan.md" download>下载填写说明</a></div>
+        ${Workspace.sqlite ? '<p>本机 Agent 也可通过接口读取计划、预览和提交变更。<a class="link" href="docs/local-api.md" download>下载 API 说明</a></p>' : ''}
+        <h3>2. 交给内网 AI</h3>
+        <p>把配置、填写说明和指导书交给 AI。未知项列入待确认清单，不推测前置关系。无需提供代码、完整备份或实绩。</p>
+        <h3>3. 核对后应用</h3>
+        <p>选择 AI 返回的配置 JSON，逐项检查新旧值。确认后，时间线、业务清单、过点跟进和预警会同步更新。</p>
+        <div class="io-actions">${button('net-file', icon('upload', 16) + '选择配置并预览', 'btn primary')}</div>`
+      );
+  }
+}
+async function submitProject(form) {
+  const [action, id] = form.dataset.editor.split('/');
+  const v = values(form);
+  if (action === 'project-new') {
+    if (!v.name) return alert('请填写项目名称。');
+    if ((await Workspace.list()).some((p) => p.name === v.name)) return alert('本机已有同名项目，请换一个名称。');
+    return switchProject(createProject({ ...v, template: form.elements.template.value }));
+  }
+  if (action === 'project-role') {
+    if (!v.label) return alert('请填写角色名称。');
+    data.roles[id || crypto.randomUUID()] = [v.label, v.person];
+    drawer.close();
+    save('角色已更新');
+  }
+}
+
+function planView() {
+  const tabs = {
+    activities: '开发活动',
+    deliverables: '交付件',
+    batches: '试制基线',
+    tests: '测试基线',
+    roles: '角色分工',
+    gates: '里程碑',
+  };
+  const section = ui.filters.section || 'activities';
+  const plan = ProjectPlan.rows(data);
+  const items = plan[section];
+  const type = { activities: 'activity', batches: 'batch', tests: 'test', deliverables: 'doc' }[section];
+  const add =
+    section === 'roles'
+      ? button('project-role', '新增角色')
+      : section === 'gates'
+        ? button('go/settings', '调整里程碑')
+        : button('new/' + type, icon('plus', 16) + '新增' + entityNames[type]);
+  let list;
+  if (section === 'roles') {
+    const linked = (id, key) => {
+      const count = plan[key].filter((a) => a.role === id).length;
+      return count ? button('project-' + key + '/' + id, count + ' 项', 'link') : '—';
+    };
+    list = table(
+      ['角色 / ID', '责任人', '开发活动', '交付件', '试制', '测试', '操作'],
+      items.map(
+        (x) =>
+          `<tr>${cells([
+            pair(x.label, x.id),
+            x.person ? esc(x.person) : badge('待分配', 'gray'),
+            ...['activities', 'deliverables', 'batches', 'tests'].map((k) => linked(x.id, k)),
+            button('project-role/' + x.id, '编辑', 'link'),
+          ])}</tr>`
+      )
+    );
+  } else if (section === 'gates') {
+    list = table(
+      ['里程碑', '计划日期', '实际日期', '评审组织', '准入检查'],
+      model.gates.map(
+        (x) =>
+          `<tr>${cells([esc(x.id + ' · ' + x.name), x.plan, x.actual || '—', esc(x.reviewOrg || '—'), button('gate/' + x.id, reviewBadge(x), 'link')])}</tr>`
+      )
+    );
+  } else {
+    const selected = items.filter(
+      (x) => match('gate', x.gate) && match('role', x.role) && match('domain', domainName(type, x))
+    );
+    list = table(
+      ['名称 / ID', '节点与计划', '领域 / 责任人', '前置或来源', '基线与要求', '评审组织', '操作'],
+      selected.map((x) => {
+        const deps = x.deps?.map((id) => model.activity(id).name).join('、');
+        const source = x.orderId ? data.batch.find((b) => b.id === x.orderId)?.name : '';
+        const baseline =
+          type === 'batch'
+            ? x.qty + ' 台 · 直通率 ≥ ' + (x.minYield ?? data.rules.minYield) + '%'
+            : type === 'test'
+              ? x.samples + ' 台 · ' + x.total + ' 用例'
+              : type === 'doc'
+                ? x.required + ' · ' + x.tag
+                : '';
+        return `<tr>${cells([
+          pair(x.name, x.id),
+          pair(x.gate, (x.start ? x.start + ' 至 ' : '') + x.due),
+          pair(domainName(type, x), ownerName(x.role)),
+          esc(deps || source || (x.deps ? '无' : '—')),
+          pair([baseline, x.baseline].filter(Boolean).join(' · ') || '—', x.acceptance || ''),
+          esc(x.reviewOrg || '—'),
+          button('edit/' + type + ':' + x.id, '编辑', 'link'),
+        ])}</tr>`;
+      })
+    );
+  }
+  const last = data.network.lastPlan;
+  return `<section class="panel plan-top">
+    <div><h2>${esc(data.project.name)}</h2>
+    <p>${last ? '最近导入 · ' + esc(last.documentId + ' / ' + last.revision + ' · ' + last.date) : '导出计划交给内网 AI 填写，预览变更后再应用。实际进度与验收记录单独保存。'}</p></div>
+    <div class="inline">${button('project-guide', '填写说明', 'link')}${button('project-export', icon('download', 16) + '导出配置')}${button('net-file', icon('upload', 16) + '导入配置', 'btn primary')}</div>
+  </section>
+  <section class="panel plan-panel">
+    <div class="plan-tabs">${join(Object.entries(tabs), ([key, title]) => button('project-tab/' + key, title + `<small>${plan[key].length}</small>`, section === key ? 'chosen' : ''))}</div>
+    ${toolbar(type ? pickGate() + pickRole() + filter('domain', '全部领域', unique(items.map((x) => domainName(type, x)))) : `<small>${section === 'gates' ? '计划日期可在项目设置中调整' : '点击数量查看对应分工。空缺人员显示为待分配。'}</small>`, add)}
+    ${list}
+    <div class="footnote">计划字段可通过配置更新。点编辑维护实际进展。${actionLink('net-interface', '周报、月报与活动增量')}</div>
+  </section>`;
+}

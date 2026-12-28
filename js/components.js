@@ -2,6 +2,7 @@ const pages = {
   overview: ['项目总览', 'grid'],
   timeline: ['时间线地图', 'gantt'],
   alerts: ['预警中心', 'alert'],
+  plan: ['项目配置', 'folder'],
   material: ['物料齐套', 'box'],
   batch: ['制造与试制', 'factory'],
   test: ['测试验证', 'flask'],
@@ -66,6 +67,10 @@ const join = (items, fn) => items.map(fn).join('');
 const md = (day) => (day ? day.slice(5).replace('-', '/') : '—');
 const roleLabel = (role) => data.roles[role][0];
 const person = (role) => data.roles[role][1] || '待分配';
+const ownerName = (role) => roleLabel(role) + ' · ' + person(role);
+const domainName = (type, x) =>
+  x.domain || (type === 'activity' ? lanes[x.lane][0] : pages[type]?.[0] || '项目管理');
+const responsibility = (row) => domainName(row.type, row.item) + ' · ' + ownerName(row.role);
 const labels = (entries) => Object.fromEntries(Object.entries(entries).map(([key, x]) => [key, x[0]]));
 const gateLabels = () => data.gates.map((g) => g.id);
 const levelText = ['正常', '关注', '较高', '严重'];
@@ -113,10 +118,10 @@ function shell(content) {
   const d = new Date(model.today + 'T12:00');
   return `<aside>
     <a class="brand" href="#overview"><img src="assets/mark.svg" alt=""><span>PACK 开发台</span></a>
-    <nav><small>工作空间</small>${join(['overview', 'timeline', 'alerts'], navItem)}
+    <nav><small>工作空间</small>${join(['overview', 'timeline', 'alerts', 'plan'], navItem)}
       <small>开发管理</small>${join(Engine.types, navItem)}</nav>
     <div class="sidebar-bottom">${navItem('settings')}
-      <div class="save-state">${icon('drive', 17)}<span>数据已保存至本地</span>${dot(0)}</div>
+      <div class="save-state" title="${Workspace.hint}">${icon('drive', 17)}<span>${Workspace.sqlite ? '本机数据库 · v' + revision : '本机浏览器存储'}</span>${dot(0)}</div>
     </div>
   </aside>
   <div class="shade" data-action="menu"></div>
@@ -124,13 +129,16 @@ function shell(content) {
     <header>
       ${button('menu', icon('panel', 20) + '<span class="sr">切换导航</span>', 'icon-btn')}
       <h1>${pages[ui.page][0]}</h1>
+      <button type="button" class="switch-project" data-action="project-list" title="切换或新建项目">
+        ${icon('folder', 16)}<span>${esc(data.project.name)}</span>${icon('down', 14)}</button>
+      ${button('project-new', icon('plus', 16) + '<span>新建项目</span>', 'create-project')}
       <div class="today">${icon('calendar', 17)}${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 &nbsp;周${'日一二三四五六'[d.getDay()]}</div>
       ${button('go/alerts', icon('bell', 21) + (model.open.length ? '<i></i>' : '') + '<span class="sr">查看预警</span>', 'icon-btn bell')}
-      <div class="role-box">
-        <span class="avatar">${esc(person(data.role).slice(0, 1))}</span>
-        <span class="role-info"><b>${esc(person(data.role))}</b><small>${esc(roleLabel(data.role))}</small></span>
-        ${icon('down', 16)}<select id="role" aria-label="切换角色">${choices(Object.fromEntries(Object.keys(data.roles).map((k) => [k, roleLabel(k) + ' · ' + person(k)])), data.role)}</select>
-      </div>
+      <button class="role-box" data-action="assignments" title="当前为 PACK 整机经理视角，查看角色分工">
+        <span class="avatar">${esc((data.roles.pack[1] || 'P').slice(0, 1))}</span>
+        <span class="role-info"><b>${esc(person('pack'))}</b><small>PACK 整机经理</small></span>
+        ${icon('right', 15)}
+      </button>
     </header>
     <main>${content}</main>
   </div>`;

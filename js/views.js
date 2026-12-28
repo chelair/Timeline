@@ -1,5 +1,5 @@
 function toolbar(content, extra = '') {
-  const active = Object.values(ui.filters).some(Boolean);
+  const active = Object.entries(ui.filters).some(([k, v]) => !['section', 'scope'].includes(k) && v);
   return `<div class="toolbar">${content}${active ? button('reset-filters', '清除筛选', 'link') : ''}<div class="right">${extra}</div></div>`;
 }
 function table(headers, rows) {
@@ -23,10 +23,12 @@ const totalOf = (rows, k) => rows.reduce((sum, r) => sum + r.item[k], 0);
 const unique = (values) => [...new Set(values.filter(Boolean))];
 const pickRole = () => filter('role', '全部角色', labels(data.roles));
 const pickGate = () => filter('gate', '全部节点', gateLabels());
-const mine = (row) => !ui.filters.mine || row.role === data.role;
+function ownerCell(r) {
+  return pair(domainName(r.type, r.item), ownerName(r.role));
+}
 const match = (key, value) => !ui.filters[key] || ui.filters[key] === String(value);
 function commonFilters(row) {
-  return mine(row) && match('role', row.role) && match('gate', row.gate) && (!ui.filters.risk || row.level > 0);
+  return match('role', row.role) && match('gate', row.gate) && (!ui.filters.risk || row.level > 0);
 }
 const entityNames = {
   material: '物料',
@@ -75,20 +77,18 @@ const domainTables = {
       badge(row.flow.label, row.flow.started ? 'blue' : row.flow.ready ? 'green' : 'orange'),
       x.produced + ' / ' + x.qty,
       x.qualified ?? '—',
-      x.yieldRate == null
-        ? '—'
-        : `<span class="${x.yieldRate < data.rules.minYield ? 'orange' : ''}">${x.yieldRate}%</span>`,
+      `<span class="${x.yieldRate != null && x.yieldRate < (x.minYield ?? data.rules.minYield) ? 'orange' : ''}">${x.yieldRate == null ? '—' : x.yieldRate + '%'}</span><small>目标 ≥ ${x.minYield ?? data.rules.minYield}%</small>`,
       esc(x.cert),
       x.due,
     ],
   },
   doc: {
-    headers: ['交付件 / 领域', '属性', '方式', '评审状态', '归档位置', '计划日期'],
+    headers: ['交付件 / 领域', '属性', '方式', '评审组织 / 状态', '归档位置', '计划日期'],
     values: (x) => [
       pair(x.name, x.domain),
       esc(x.required + ' · ' + x.tag),
       esc(x.method),
-      esc(x.review),
+      pair(x.reviewOrg || '—', x.review),
       archiveLink(x.archive),
       x.due,
     ],
@@ -125,7 +125,7 @@ function summaryStats(type, rows) {
       return stats([
         ['生产任务', rows.length],
         ['已生产 / 计划', totalOf(rows, 'produced') + ' / ' + totalOf(rows, 'qty')],
-        ['目标直通率', '≥ ' + data.rules.minYield + '%'],
+        ['默认目标直通率', '≥ ' + data.rules.minYield + '%'],
         ['开工条件待核对', rows.filter((r) => !r.flow.started && !r.flow.ready).length, 'orange'],
       ]);
     case 'test':
@@ -171,9 +171,8 @@ function domainView() {
       pickRole() +
       filter('status', '全部状态', unique(all.map((r) => r.status))) +
       join(Object.entries(extra), ([k, name]) => filter(k, name, unique(all.map((r) => r.item[k])))) +
-      toggle('risk', '仅风险') +
-      toggle('mine', '我负责'),
-    type === 'test' ? '' : button('new/' + type, icon('plus', 16) + '新增' + entityNames[type], 'btn primary')
+      toggle('risk', '仅风险'),
+    button('new/' + type, icon('plus', 16) + '新增' + entityNames[type], 'btn primary')
   );
   let content;
   if (type === 'test') content = testMatrix(all, rows);
@@ -187,7 +186,7 @@ function domainView() {
         return `<tr>${cells([
           ...config.values(x, row),
           esc(row.gate),
-          esc(person(row.role)),
+          ownerCell(row),
           badge(row.status, row.done ? 'green' : row.status === '暂停' ? 'red' : 'blue'),
           row.alert ? button('alert/' + row.key, riskBadge(row.level), '') : riskBadge(0),
           '<div class="inline">' + receive + button(openRow(row), '编辑', 'link') + '</div>',
@@ -208,37 +207,42 @@ function domainView() {
   );
 }
 function testMatrix(all, rows) {
-  const phases = unique(all.map((r) => r.item.phase));
+  const phases = [
+    ...new Map(rows.map((r) => [JSON.stringify([r.gate, r.item.phase]), [r.gate, r.item.phase]])).values(),
+  ];
   const cats = unique(all.map((r) => r.item.category));
   return table(
     ['验证阶段', ...cats],
-    phases
-      .filter((ph) => rows.some((r) => r.item.phase === ph))
-      .map(
-        (ph) =>
-          '<tr><td><h2>' +
-          esc(ph) +
-          '</h2><small>' +
-          esc(all.find((r) => r.item.phase === ph).gate) +
-          '</small></td>' +
-          cells(
-            cats.map((cat) => {
-              const row = rows.find((r) => r.item.phase === ph && r.item.category === cat);
-              if (!row) return '—';
+    phases.map(
+      ([gate, ph]) =>
+        '<tr><td><h2>' +
+        esc(ph) +
+        '</h2><small>' +
+        esc(gate) +
+        '</small></td>' +
+        cells(
+          cats.map((cat) => {
+            const matches = rows.filter((r) => r.gate === gate && r.item.phase === ph && r.item.category === cat);
+            if (!matches.length) return '—';
+            return join(matches, (row) => {
               const x = row.item;
               return button(
                 openRow(row),
                 `<div>${badge(row.status, row.done ? 'green' : x.failed ? 'red' : row.percent ? 'blue' : 'gray')}${dot(row.level)}</div>
+        ${x.name !== ph + ' ' + cat + '测试' || matches.length > 1 ? `<strong>${esc(x.name)}</strong>` : ''}
+        <small>${esc(responsibility(row))}</small>
         <b>${x.passed} / ${x.total} 通过 &nbsp;·&nbsp; ${Engine.pct(x.passed, x.total)}%</b>
         ${row.flow.sample ? `<small class="${row.flow.enough ? 'green' : 'orange'}">${row.flow.sample} · ${esc(row.flow.source?.name || '未选来源')}</small>` : ''}
         ${!x.report && row.flow.reportDue ? `<small>报告目标 ${esc(row.flow.reportDue)}</small>` : ''}
-        <small>样机 ${x.samples} 台 &nbsp;·&nbsp; ${x.report ? '已有报告' : '待出报告'} &nbsp;·&nbsp; ${esc(x.review)}</small>`,
+        <small>样机 ${x.samples} 台 &nbsp;·&nbsp; ${x.report ? '已有报告' : '待出报告'} &nbsp;·&nbsp; ${esc(x.review)}</small>
+        ${x.reviewOrg || x.baseline ? `<small>${esc([x.reviewOrg, x.baseline].filter(Boolean).join(' · '))}</small>` : ''}`,
                 'test-cell'
               );
-            })
-          ) +
-          '</tr>'
-      )
+            });
+          })
+        ) +
+        '</tr>'
+    )
   );
 }
 function alertsView() {
@@ -258,8 +262,7 @@ function alertsView() {
     const row = normal ? a : a.row;
     return (
       match('gate', row.gate) &&
-      mine(a) &&
-      match('role', a.role) &&
+      match('role', row.role) &&
       match('type', row.type) &&
       (normal || (match('level', a.level) && (f.state ? a.status === f.state : a.status !== '关闭')))
     );
@@ -268,8 +271,7 @@ function alertsView() {
     pickGate() +
     pickRole() +
     filter('type', '全部类型', entityNames) +
-    (normal ? '' : filter('state', '未关闭', ['打开', '处理中', '关闭'])) +
-    toggle('mine', '我负责');
+    (normal ? '' : filter('state', '未关闭', ['打开', '处理中', '关闭']));
   const content = normal
     ? table(
         ['对象', '类型', '节点', '计划日期', '负责人', '状态', '操作'],
@@ -281,7 +283,7 @@ function alertsView() {
               rowLabel(r),
               esc(r.gate),
               r.due,
-              esc(person(r.role)),
+              ownerCell(r),
               esc(r.status),
               actionLink(openRow(r), '查看'),
             ]) +
@@ -297,7 +299,7 @@ function alertsView() {
               riskBadge(a.level),
               pair(a.row.name, a.row.gate + ' · ' + rowLabel(a.row)),
               `<div class="reason">${esc(a.reason)}${a.reasons.length > 1 ? '<small>另有 ' + (a.reasons.length - 1) + ' 条原因</small>' : ''}</div>`,
-              esc(person(a.role)),
+              ownerCell(a.row) + (a.role !== a.row.role ? `<small>跟进 · ${esc(ownerName(a.role))}</small>` : ''),
               a.due,
               badge(a.status, a.status === '关闭' ? 'green' : a.status === '处理中' ? 'blue' : 'orange'),
               '<div class="inline">' +
@@ -328,7 +330,7 @@ function settingsView() {
       <div class="form-grid">
       ${field('lead', '临期与依赖提前量（天）', rules.lead, 'number')}
       ${field('gateLead', '过点检查提前量（天）', rules.gateLead, 'number')}
-      ${field('minYield', '目标直通率（%）', rules.minYield, 'number', 'max="100" step="0.1"')}
+      ${field('minYield', '目标直通率（%）', rules.minYield, 'number', 'max="100" step="any"')}
       ${field('maxDI', '每个节点的 DI 上限', rules.maxDI, 'number', 'step="any"')}
       ${field('reportDays', '报告正常出具周期（自然日）', rules.reportDays ?? 7, 'number')}
       </div>
@@ -343,18 +345,19 @@ function settingsView() {
     </section>
     <section class="panel wide">${panelTitle('里程碑计划', button('go/timeline', '查看排期', 'link'))}
       ${table(
-        ['评审点', '阶段名称', '计划日期', '实际过点日期', '就绪项'],
+        ['评审点', '阶段名称', '评审组织', '计划日期', '实际过点日期', '就绪项'],
         gates.map(
           (g, i) =>
-            `<tr>${cells(['<b>' + esc(g.id) + '</b>', field('stage' + i, '', g.name), field('plan' + i, '', g.plan, 'date'), field('actual' + i, '', g.actual, 'date', '', false), model.gates[i].ready + ' / ' + model.gates[i].entries.length])}</tr>`
+            `<tr>${cells(['<b>' + esc(g.id) + '</b>', field('stage' + i, '', g.name), field('org' + i, '', g.reviewOrg, 'text', 'placeholder="待确认"', false), field('plan' + i, '', g.plan, 'date'), field('actual' + i, '', g.actual, 'date', '', false), model.gates[i].ready + ' / ' + model.gates[i].entries.length])}</tr>`
         )
       )}
       <div class="footnote">实际日期留空表示尚未过点。修改节点计划不会自动移动各项工作日期。</div>
     </section>
     <div class="wide form-actions"><button class="btn primary">保存项目设置</button></div>
-    <section class="panel wide">${panelTitle('本地数据')}
-      <div class="inline backups">${button('export', icon('download', 16) + '导出 JSON')}${button('import', icon('upload', 16) + '导入 JSON')}${button('reset', icon('reset', 16) + '重置示例项目', 'btn danger')}</div>
-      <div class="footnote">仅保存在当前浏览器。换电脑、移动文件或清理缓存前，请先导出备份。导入和重置会覆盖当前项目。</div>
+    <section class="panel wide">${panelTitle(Workspace.sqlite ? '本机数据库 · SQLite' : '本地数据', Workspace.sqlite ? button('project-history', '版本历史', 'link') : '')}
+      <div class="inline backups">${button('project-list', icon('folder', 16) + '我的项目')}${button('export', icon('download', 16) + '导出当前项目备份')}${button('import', icon('upload', 16) + '导入项目备份')}${button('reset', icon('reset', 16) + '另建示例项目')}</div>
+      <div class="footnote">${Workspace.hint} 还原只替换相同 ID 的项目。指导书配置请从“项目配置”导入。</div>
+      ${Workspace.sqlite ? '<div class="footnote">数据库位置 &nbsp; <code>%LOCALAPPDATA%\\PACK-Timeline\\projects.sqlite</code> &nbsp; <a class="link" href="docs/local-api.md" download>下载本机 API 说明</a></div>' : ''}
     </section>
   </form>`;
 }

@@ -1,6 +1,8 @@
 # PACK 开发台 · 活动、依赖与增量导入接口
 
-适用于项目备份 v1、依赖数据 `network.version = 1`、目录 `pack-catalog/1` 和增量 `pack-activities/1`。所有接口在浏览器本地执行，无后端。
+**选择入口。** 如果要依据指导书编辑现有项目的角色、依赖、排期、评审组织或测试与试制基线，请使用“项目配置”的 [pack-plan/1 接口](project-plan.md)。本文的 `pack-activities/1` 用于保守追加指导书和更新周月报，两种格式不可混填。
+
+适用于项目备份 v1、依赖数据 `network.version = 1`、目录 `pack-catalog/1` 和增量 `pack-activities/1`。可通过页面预览文件，也可以使用[本机服务 API](local-api.md)读取目录、预览和提交。两种方式共用校验规则。
 
 ## 交给下一位 Agent
 
@@ -8,7 +10,7 @@
 
 > 先读本说明和活动目录。按目录中的项目 ID、活动 ID 和角色、泳道、TR 枚举整理资料。输出一个 UTF-8 的 pack-activities/1 JSON，以及一份待确认清单。每一行标出能让人回查的原文位置。不得把名称相似、上下行排列、日期先后或同属某 TR 当作依赖证据。无法确定的映射、前置关系、日期或百分比放进待确认清单。不要重建整份项目、覆盖备份、改 localStorage 或自行生成新的项目 ID。报告只更新摘要及有据可查的手填进度。
 
-1. 在“时间线地图 → 活动导入”导出当前目录。目录用于映射，“项目设置 → 导出 JSON”得到完整备份。目录仍含活动名称、来源和排期。
+1. 在“时间线地图 → 活动导入”导出当前目录。目录用于映射，“项目设置 → 导出当前项目备份”得到完整备份。目录仍含活动名称、来源和排期。
 2. 指导书、周报、月报各生成单独的增量。先处理指导书新增的活动，确认导入后重新导出目录，再处理引用这些 ID 的报告。
 3. 导入前可用下文的只读预检命令。在“活动导入”选择文件，核对新增节点、计划日期、责任角色、前置列表或进度变化，再点“确认写入”。取消预览不会写入。任一行冲突时整批不写入。
 4. 在“初始依赖”对照初始与当前前置。点击活动可看到 ID、来源和最近一次报告摘要。导入后的项目如需回退到导入前，使用事先保存的完整备份。
@@ -17,7 +19,7 @@
 
 | 信息 | 存储与修改方式 |
 | --- | --- |
-| 项目标识 | `network.projectId` 首次生成，完整备份还原时保留，重置示例时重新生成。改名不改变 ID。 |
+| 项目标识 | `network.projectId` 在新建时生成，完整备份还原时保留。每个项目独立存储，改名不改变 ID。 |
 | 活动标识 | `activities[].id` 在项目内唯一且不随名称、泳道、顺序、TR 或日期改变。新增请使用稳定编码，例如 `MFG_017`。仅用英文字母、数字、下划线、短横线。 |
 | 初始前置 | `network.initial[]` 每项保留首次加入时的 `id / name / deps / origin`。示例、人工新建、指导书追加分别记录。旧备份没有历史时按升级当时的有效图建立快照，无法推断更早的指导书。 |
 | 当前前置 | `activities[].deps` 只存直接前置的 ID。箭头 A → B 存为 B 的 `deps: ["A"]`，仅在 B 上保存一次。预警、影响追踪、排期图、节点编辑使用同一份数据。 |
@@ -141,6 +143,7 @@
 | `WireRouting.path(a, b)` | 传入未缩放的起点和终点 `{x,y}`，返回 SVG 三次贝塞尔曲线。只依赖端口，线在卡片下层。拖动时仅更新与当前节点相连的曲线。 |
 | `WireRouting.kind(from, to)` | 输入两条活动，依次判断调试输出、制造到测试、物料相关、一般依赖。`styles`、`legend()`、`markers()` 供排期与节点视图共用。旧版“产线调试”按名称着色。视觉分类不改业务条件或初始依赖。 |
 | `ActivityIO.catalog(project)` | 返回带项目 ID、枚举和活动映射的目录对象。 |
+| `ProjectPlan.export(project)` | 返回 `pack-plan/1` 计划数据。`ProjectPlan.preview(project, packet)` 校验并返回候选副本，页面与预检共用 `ActivityIO.preview` 作为两种格式的入口。 |
 | `ActivityIO.preview(project, packet)` | 返回 `{project, changes, skipped}`。project 为候选副本，changes 为变更清单，skipped 为跳过数量。无写入副作用。 |
 | `Engine.compute(project, today)` | 计算就绪、待办和预警。today 可省略，默认取本地当天。返回对象的 `activity(id)` 读取活动，`downstream(id)` 返回包含自身的下游 ID 集合。 |
 | `save(message)` | 页面确认操作后调用，重算模型、保存 localStorage 并刷新当前视图。不要在解析器或预览阶段调用。 |
@@ -157,7 +160,7 @@ console.log(simulation.activity('kit').item.deps);
 
 ### 可选的本地只读预检
 
-安装有 Node.js 20 或更新版本时，在项目根目录运行以下命令。网页本身不需要 Node.js。
+只读预检需要 Node.js 20 或更新版本，便携包可将下文 `node` 替换为 `.\runtime\node.exe`。启动数据库版需要 Node.js 24。
 
 ```powershell
 node tools/check-activities.cjs "完整备份.json" "活动增量.json"

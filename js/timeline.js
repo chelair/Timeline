@@ -127,17 +127,13 @@ function timelineGrid(rows, today, gates, next) {
   const cards = join([...boxes.values()], ({ row: r, left, span, width, top }) => {
     const color = r.level ? colors[r.level] : r.done ? 'green' : r.status === '进行中' ? 'blue' : 'gray';
     const progress = r.measure + r.percent + '%';
-    const info = [
-      r.name,
-      r.gate,
-      roleLabel(r.role) + ' · ' + person(r.role),
-      r.status + ' ' + progress,
-      r.item.start + ' 至 ' + r.due,
-    ];
+    const info = [r.name, r.gate, responsibility(r), r.status + ' ' + progress, r.item.start + ' 至 ' + r.due];
+    if (r.item.baseline) info.push('基线 · ' + r.item.baseline);
+    if (r.item.reviewOrg) info.push('评审组织 · ' + r.item.reviewOrg);
     if (r.level) info.push(levelText[r.level] + '风险 · ' + (r.alert?.reason || '关联明细存在风险'));
     return `<button class="tl-card ${color} ${faded(r.id)}" data-node="${esc(r.id)}" data-action="${openRow(r)}" title="${esc(info.join('\n'))}"
       style="top:${top}px;left:${left}px;width:${width}px;--span:${span}px">
-      <b>${esc(r.name)}</b><span>${esc(person(r.role))} · ${progress}</span></button>`;
+      <b>${esc(r.name)}</b><span>${esc(data.roles[r.role][1] || roleLabel(r.role))} · ${progress}</span></button>`;
   });
   return `<div class="timeline-scroll" style="--label:${labelWidth}px;--height:${y}px;--axis:${axisHeight}px;--width:${width}px">
     <div class="timeline-grid">

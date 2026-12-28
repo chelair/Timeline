@@ -121,13 +121,52 @@ function exampleProject(today = Calendar.today()) {
   };
 }
 
+// 只沿用框架和相对排期。示例的生产实绩、人员和验收结论不进入新项目。
+function createProject({name, start, template}) {
+  const sample=exampleProject(start);
+  const offset=Calendar.days(sample.activities[0].start,start);
+  const shift=d=>Calendar.shift(d,offset);
+  const scaffold=template==='scaffold';
+  const activities=scaffold?sample.activities.map(a=>({
+    ...a, start:shift(a.start),due:shift(a.due),progress:0,setupLine:undefined
+  })):[];
+  const roles=Object.fromEntries(Object.entries(sample.roles).map(([id,[label]])=>[id,[label,'']]));
+  const gates=sample.gates.map(g=>({...g,plan:shift(g.plan),actual:''}));
+  return Dependencies.prepare({
+    version:1, project:{name,type:'待确认',strategy:'待确认',demo:false},
+    roles,role:'pack',gates,activities,material:[],batch:[],test:[],doc:[],issue:[],
+    rules:sample.rules,disabledRules:[],handling:{}
+  }, '示例框架');
+}
+
 const Store = {
-  key:'pack.workspace.v1',
-  read() {
-    const saved = localStorage.getItem(this.key);
-    return saved ? Dependencies.prepare(JSON.parse(saved)) : Dependencies.prepare(exampleProject(),'示例项目');
+  prefix:'pack.project.v1.',
+  active:'pack.active.v1',
+  read(id=localStorage.getItem(this.active)) {
+    const saved = localStorage.getItem(id?this.prefix+id:'pack.workspace.v1');
+    const p=saved ? Dependencies.prepare(JSON.parse(saved)) : Dependencies.prepare(exampleProject(),'示例项目');
+    return this.managerView(p);
   },
-  write(value) { localStorage.setItem(this.key, JSON.stringify(value)); },
+  managerView(p){
+    p.roles.pack??=['PACK 整机经理',''];
+    p.role='pack';
+    return p;
+  },
+  list() {
+    return Object.keys(localStorage).filter(k=>k.startsWith(this.prefix)).map(k=>{
+      const p=JSON.parse(localStorage.getItem(k));
+      return {id:p.network.projectId,...p.project,count:p.activities.length};
+    });
+  },
+  write(value) {
+    const id=value.network.projectId;
+    localStorage.setItem(this.prefix+id,JSON.stringify(value));
+  },
+  activate(value) {
+    this.managerView(value);
+    this.write(value);
+    localStorage.setItem(this.active,value.network.projectId);
+  },
   export(value, name=value.project.name) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(value,null,2)], {type:'application/json'}));
@@ -172,4 +211,5 @@ function validateProject(input) {
   }
   for (const h of Object.values(input.handling)) require(validRole(h.role) && validDay(h.due));
   Dependencies.prepare(input);
+  ProjectPlan.validateLinks(input);
 }

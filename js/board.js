@@ -101,7 +101,8 @@ const Board = (() => {
       let cursor = 40;
       function place(a) {
         if (result.has(a.id)) return result.get(a.id).x;
-        const earliest = 40 + Math.round((Calendar.days(start, a.start) / days) * 12) * PITCH;
+        const earliest =
+          40 + Math.round((Calendar.days(start, a.start) / days) * Math.min(12, sorted.length / 2)) * PITCH;
         const parents = a.deps.map((id) => {
           const from = byId(id);
           const span = Math.abs(bands.indexOf(a.lane) - bands.indexOf(from.lane));
@@ -172,10 +173,10 @@ const Board = (() => {
       const b = boxes.get(r.id);
       const color = r.level ? colors[r.level] : r.done ? 'green' : r.status === '进行中' ? 'blue' : 'gray';
       return `<button class="graph-node ${color}${fade(r.id)}" data-node="${r.id}" style="left:${b.x}px;top:${b.cy + b.y - H / 2}px"
-        title="${esc(r.name + ' · ' + r.status + ' · ' + roleLabel(r.role))}&#10;${r.item.start} 至 ${r.due}&#10;拖动排布，点击编辑">
+        title="${esc([r.name + ' · ' + r.status, responsibility(r), r.item.start + ' 至 ' + r.due, r.item.baseline, r.item.reviewOrg, r.item.acceptance].filter(Boolean).join('\n'))}&#10;拖动排布，点击编辑">
         <i data-port="in" title="输入 · 接收前置活动"></i>
         <b>${esc(r.name)}</b>
-        <span><small>${esc(r.gate)}</small>${esc(person(r.role))}<em>${r.percent}%</em></span>
+        <span><small>${esc(r.gate)}</small><span class="node-owner">${esc(data.roles[r.role][1] || roleLabel(r.role))}</span><em>${r.percent}%</em></span>
         <i data-port="out" title="输出 · 拖至后续活动"></i></button>`;
     });
     return `<div class="board-scroll" style="--lane:${LANE * zoom}px">
@@ -473,7 +474,15 @@ const Board = (() => {
     box.clearSelection = () => showSelection(null);
   }
   document.addEventListener('keydown', (e) => {
-    if (!ui.board || ui.page !== 'timeline' || drawer.open || e.target.closest('input,select,textarea')) return;
+    if (
+      !ui.board ||
+      ui.page !== 'timeline' ||
+      drawer.open ||
+      saving ||
+      storageError.open ||
+      e.target.closest('input,select,textarea')
+    )
+      return;
     if (e.key === 'Escape') {
       if (cancelDrag) cancelDrag();
       else document.querySelector('.board-scroll')?.clearSelection();

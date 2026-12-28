@@ -128,6 +128,7 @@ const ActivityIO = (() => {
     return 1;
   }
   function preview(project, packet) {
+    if (packet.format === ProjectPlan.format) return ProjectPlan.preview(project, packet);
     const { kind, documentId, revision, date: asOf, rows } = packet;
     if (packet.format !== format || !Object.hasOwn(kinds, kind))
       throw Error('请选择指导书、周报或月报的活动增量 JSON');

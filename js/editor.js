@@ -31,7 +31,7 @@ function previewRows(rows) {
       button(
         openRow(row),
         `
-    ${dot(row.level)}<div class="row-info"><b>${esc(row.name)}</b><small>${esc(person(row.role))} · ${row.due}</small></div>
+    ${dot(row.level)}<div class="row-info"><b>${esc(row.name)}</b><small>${esc(responsibility(row))} · ${row.due}</small></div>
     ${badge(row.status, row.done ? 'green' : 'gray')}${icon('right', 15)}`,
         'list-row'
       )
@@ -40,11 +40,15 @@ function previewRows(rows) {
 }
 function gateDetails(id) {
   const g = model.gates.find((g) => g.id === id);
-  const rows = [...g.entries].sort((a, b) => a.done - b.done);
+  const rows =
+    g === model.next
+      ? [...model.tasks, ...g.entries.filter((r) => r.done)]
+      : [...g.entries].sort((a, b) => a.done - b.done);
   showDrawer(
     g.id + ' · ' + g.name,
     `<div class="info-box">
     <p>计划日期 &nbsp; ${g.plan} &nbsp; &nbsp; 实际日期 &nbsp; ${g.actual || '待过点'}</p>
+    ${g.reviewOrg ? `<p>评审组织 &nbsp; ${esc(g.reviewOrg)}</p>` : ''}
     <p>准入就绪 &nbsp; <b>${g.ready} / ${rows.length}</b> &nbsp; ${actionLink('go/settings', '调整节点日期')}</p></div>
     <h3>准入判断 &nbsp; ${reviewBadge(g)}</h3>
     ${g.review.stop.length ? '<p class="red">高风险测试须回归通过，致命或严重问题必须关闭。</p>' + previewRows(g.review.stop) : ''}
@@ -66,7 +70,7 @@ function alertDetails(row) {
     '预警处置',
     `<div class="info-box">
     <h3>${riskBadge(a.level)} &nbsp;${esc(row.name)}</h3>
-    <p>${esc(row.gate)} · ${rowLabel(row)} · ${esc(roleLabel(row.role))}</p>
+    <p>${esc(row.gate)} · ${esc(responsibility(row))}</p>
     ${actionLink(openRow(row), '查看并更新对象')}</div>
     <h3>预警原因</h3><ul>${join(a.reasons, (r) => '<li>' + esc(r) + '</li>')}</ul>
     <h3>建议动作</h3><p>${esc(a.action)}</p>
@@ -84,12 +88,19 @@ function alertDetails(row) {
 function ownerOptions() {
   return Object.fromEntries(Object.keys(data.roles).map((k) => [k, person(k) + ' · ' + roleLabel(k)]));
 }
+function dependencyFields(node) {
+  const blocked = node.id ? model.downstream(node.id) : new Set();
+  const options = data.activities.filter((a) => !blocked.has(a.id));
+  return `<details ${node.deps.length ? 'open' : ''}><summary>前置活动（${node.deps.length}）</summary>
+    <div class="deps">${join(options, (a) => `<label class="toggle"><input type="checkbox" name="deps" value="${esc(a.id)}" ${node.deps.includes(a.id) ? 'checked' : ''}>${esc(a.gate + ' · ' + a.name)}</label>`)}</div></details>`;
+}
 function recordEditor(type, row) {
+  if (row?.item.docId) return recordEditor('doc', model.objects.get('doc:' + row.item.docId));
   const adding = !row;
   const x = row?.item || {
     name: '',
     gate: ui.filters.gate || model.current.id,
-    role: data.role,
+    role: ui.filters.role || 'pack',
     due: model.current.plan,
     start: model.today,
     progress: 0,
@@ -98,6 +109,8 @@ function recordEditor(type, row) {
     stock: 0,
     transit: 0,
     produced: 0,
+    passed: 0,
+    failed: 0,
     di: 0,
   };
   const f = (key, label, kind, attrs, required) => field(key, label, x[key], kind, attrs, required);
@@ -106,14 +119,21 @@ function recordEditor(type, row) {
   let html = '',
     below = '';
   if (type === 'activity') {
-    const blocked = model.downstream(x.id);
-    const options = data.activities.filter((a) => !blocked.has(a.id));
     if (x.source) {
       below = `<h3>关联明细 · ${esc(x.gate)} ${pages[x.source][0]}</h3>
         <p class="hint">${row.measure || '就绪'} ${row.percent}% · 准入就绪 ${row.children.filter((r) => r.done).length} / ${row.children.length}</p>
         ${previewRows(row.children)}
         ${actionLink('domain/' + row.key, '打开业务清单')}`;
     } else {
+      if (adding)
+        html += field(
+          'source',
+          '进度来源',
+          '',
+          { '': '手工更新', ...Object.fromEntries(Engine.types.map((t) => [t, '汇总本节点 · ' + pages[t][0]])) },
+          '',
+          false
+        );
       html += f('lane', '泳道', labels(lanes)) + f('progress', '完成进度（%）', 'number', 'max="100"');
       html += f('process', '活动用途', { regular: '普通活动', setup: '产线调试' });
       html += `<div class="wide" data-extra="setup"><div class="form-grid">
@@ -122,8 +142,7 @@ function recordEditor(type, row) {
     }
     html += f('start', '计划开始', 'date');
     if (row) below += activityInfo(x);
-    below += `<details ${x.deps.length ? 'open' : ''}><summary>前置活动（${x.deps.length}）</summary>
-      <div class="deps">${join(options, (a) => `<label class="toggle"><input type="checkbox" name="deps" value="${esc(a.id)}" ${x.deps.includes(a.id) ? 'checked' : ''}>${esc(a.gate + ' · ' + a.name)}</label>`)}</div></details>`;
+    below += dependencyFields(x);
   }
   if (type === 'material')
     html +=
@@ -156,22 +175,31 @@ function recordEditor(type, row) {
       f('produced', '已生产', 'number') +
       f('qualified', '质量确认合格数', 'number', '', false) +
       f('yieldRate', '直通率（%）', 'number', 'max="100" step="0.1"', false) +
+      f(
+        'minYield',
+        '本任务直通率目标（%）',
+        'number',
+        `max="100" step="any" placeholder="默认 ${data.rules.minYield}"`,
+        false
+      ) +
       f('status', '生产状态', ['待启动', '生产中', '暂停', '已完成']) +
       f('cert', '产线认证记录', ['无', '待 FAI', 'FAI 评审中', 'FAI 通过', '待 MRR', 'MRR 评审中', 'MRR 通过']);
   if (type === 'test')
     html +=
-      (x.phase === 'SIT'
-        ? f(
-            'orderId',
-            '样机来源',
-            {
-              '': '待关联',
-              ...Object.fromEntries(data.batch.filter((b) => b.gate === x.gate).map((b) => [b.id, b.name])),
-            },
-            '',
-            false
-          )
-        : '') +
+      f('phase', '验证阶段', 'text', 'placeholder="SDV / SIT / SVT"') +
+      f('category', '测试类别') +
+      '<div data-extra="samples">' +
+      f(
+        'orderId',
+        '样机来源',
+        {
+          '': '待关联',
+          ...Object.fromEntries(data.batch.filter((b) => b.gate === x.gate).map((b) => [b.id, b.name])),
+        },
+        '',
+        false
+      ) +
+      '</div>' +
       f('samples', '所需样机', 'number') +
       qty('total', '用例总数') +
       f('passed', '已通过', 'number') +
@@ -193,7 +221,25 @@ function recordEditor(type, row) {
       f('tag', '属性', ['常规', '关键', '安全']) +
       optional('archive', '归档链接或位置');
   if (type === 'test' || type === 'doc') html += f('review', '评审状态', ['待评审', '评审中', '已通过', '已退回']);
-  if (type === 'doc' && x.origin) below += `<p class="hint">${esc(originLabel(x.origin))}</p>`;
+  if (type === 'doc') {
+    const node = x.id && data.activities.find((a) => a.docId === x.id);
+    html += field('start', '上图开始日（可选）', node?.start, 'date', '', !!node);
+    below +=
+      `<p class="hint">填开始日并核对前置后，交付件将在时间线单独显示，进度跟随评审与归档。</p>` +
+      dependencyFields(node || { deps: [] });
+    if (node) below += activityInfo(node);
+    if (x.origin) below += `<p class="hint">${esc(originLabel(x.origin))}</p>`;
+  }
+  if (['activity', 'batch', 'test', 'doc'].includes(type)) {
+    const section = { activity: 'activities', doc: 'deliverables', batch: 'batches', test: 'tests' }[type];
+    const source = data.network.planSources?.[section + ':' + x.id];
+    if (type !== 'doc') html += optional('domain', '责任领域（默认沿用泳道或业务类型）');
+    html +=
+      optional('baseline', '基线值与单位') +
+      optional('reviewOrg', '评审组织') +
+      optional('acceptance', '验收要求');
+    if (source) below += `<p class="hint">最近配置 · ${esc(originLabel(source))}</p>`;
+  }
   if (type === 'issue')
     html +=
       f('number', '问题单号') +
@@ -211,16 +257,16 @@ function recordEditor(type, row) {
     }
     ${row?.flow ? flowInfo(row) : ''}
     <div class="form-grid">
-      ${type !== 'test' ? f('name', '名称') : ''}
-      ${!x.source && type !== 'test' ? f('gate', '所属节点', gateLabels()) : ''}
-      ${f('role', '责任人', ownerOptions())}${html}
+      ${f('name', '名称')}
+      ${!x.source ? f('gate', '所属节点', gateLabels()) : ''}
+      ${f('role', '责任角色与人员', ownerOptions())}${html}
       ${f('due', dueLabel, 'date')}
       ${f('notes', type === 'issue' ? '根因、措施与进展' : '备注', 'textarea', '', false)}
     </div>
     ${below}`;
   const remove = !adding && !x.source && type !== 'test' ? button('delete/' + row.key, '删除', 'link delete') : '';
   showDrawer(
-    type === 'test' ? x.name : (adding ? '新增' : '编辑') + entityNames[type],
+    (adding ? '新增' : '编辑') + entityNames[type],
     form,
     'record/' + type + '/' + (x.id || ''),
     '保存',
@@ -230,6 +276,7 @@ function recordEditor(type, row) {
   function syncFields(event) {
     const v = values(formEl);
     const show = {
+      samples: v.phase === 'SIT',
       setup: v.process === 'setup',
       parts: v.route === '任务令调料',
       retest: v.riskClass === '高风险',
@@ -237,6 +284,18 @@ function recordEditor(type, row) {
     };
     for (const area of formEl.querySelectorAll('[data-extra]')) area.hidden = !show[area.dataset.extra];
     if (event?.target.name === 'route') formEl.elements.step.innerHTML = choices(Workflow.routes[v.route]);
+    if (type === 'test' && event?.target.name === 'gate') {
+      formEl.elements.orderId.innerHTML = choices({
+        '': '待关联',
+        ...Object.fromEntries(data.batch.filter((b) => b.gate === v.gate).map((b) => [b.id, b.name])),
+      });
+    }
+    if (type === 'activity' && adding) {
+      formEl.elements.progress.disabled = !!v.source;
+      formEl.elements.process.disabled = !!v.source;
+      if (v.source) formEl.querySelector('[data-extra="setup"]').hidden = true;
+      if (event?.target.name === 'source' && lanes[v.source]) formEl.elements.lane.value = v.source;
+    }
   }
   formEl.onchange = syncFields;
   syncFields();
@@ -247,9 +306,6 @@ function editAction(action, id) {
   switch (action) {
     case 'close':
       drawer.close();
-      break;
-    case 'tasks':
-      showDrawer('我的待办 · ' + roleLabel(data.role), taskList(model.tasks));
       break;
     case 'gate':
       gateDetails(id);
@@ -284,15 +340,20 @@ function editAction(action, id) {
       break;
     }
     case 'delete': {
+      const linked = row.type === 'doc' && data.activities.find((a) => a.docId === row.id);
+      if (linked && data.activities.some((a) => a.deps.includes(linked.id)))
+        return alert('此交付件还有后续依赖，请先调整连线。');
       if (row.type === 'batch' && data.test.some((t) => t.orderId === row.id))
         return alert('该任务仍作为送测来源，请先在测试验证中更换来源。');
       if (row.type === 'activity' && data.activities.some((a) => a.deps.includes(row.id)))
         return alert('此活动还有后续依赖，请先修改后续活动的前置关系。');
       if (!confirm('删除「' + row.name + '」？')) return;
-      if (row.type === 'activity') {
+      if (row.type === 'activity' || linked) {
+        const nodeId = linked ? linked.id : row.id;
         Board.clear();
-        delete data.network.positions[row.id];
-        delete data.network.reports[row.id];
+        delete data.network.positions[nodeId];
+        delete data.network.reports[nodeId];
+        if (linked) data.activities = data.activities.filter((a) => a !== linked);
       }
       const name = row.type === 'activity' ? 'activities' : row.type;
       data[name] = data[name].filter((x) => x.id !== row.id);
@@ -328,7 +389,8 @@ function submitDrawer(form) {
       updated.parts = parts;
     }
     if (type === 'test') {
-      const previous = model.objects.get('test:' + id).item;
+      const previous = model.objects.get('test:' + id)?.item || {};
+      if (updated.phase !== 'SIT') updated.orderId = '';
       if (Workflow.retest(previous) && updated.riskClass !== '高风险')
         return alert('高风险失败项须先回归通过，不能改为其他类别放行。');
       if (updated.riskClass === '高风险') {
@@ -342,7 +404,37 @@ function submitDrawer(form) {
       if (updated.filedOn > model.today || updated.completedOn > model.today)
         return alert('实际报备和完成日期不能晚于今天。');
     }
+    if (type === 'doc') {
+      const deps = new FormData(form).getAll('deps');
+      const { start } = updated;
+      delete updated.start;
+      if (deps.length && !start) return alert('请填写上图开始日。');
+      if (start) {
+        const docId = id || crypto.randomUUID();
+        const node = data.activities.find((a) => a.docId === docId);
+        const copy = structuredClone(data);
+        try {
+          ProjectPlan.syncDoc(copy, { ...updated, id: docId }, start, deps, '项目新增');
+          Dependencies.check(copy.activities);
+        } catch (e) {
+          return alert(e.message);
+        }
+        if (!node) Board.clear();
+        else if (!Dependencies.same(node.deps, deps)) Board.remember();
+        data.network.initial = copy.network.initial;
+        data.activities = copy.activities;
+        updated.id = docId;
+      }
+    }
     if (type === 'activity') {
+      if (!id) {
+        if (!updated.source) delete updated.source;
+        else {
+          if (data.activities.some((a) => a.gate === updated.gate && a.source === updated.source && !a.docId))
+            return alert('本节点已有该类汇总活动，请直接维护对应业务明细。');
+          Object.assign(updated, { progress: 0, process: 'regular', setupLine: '', scrapped: null });
+        }
+      }
       if (updated.start > updated.due) return alert('计划开始应早于或等于完成日期。');
       updated.deps = new FormData(form).getAll('deps');
       const candidate = { ...updated, id: id || crypto.randomUUID() };
@@ -369,7 +461,7 @@ function submitDrawer(form) {
     else {
       const list = type === 'activity' ? data.activities : data[type];
       list.push({ ...updated, id: updated.id || crypto.randomUUID() });
-      ui.filters = {};
+      ui.filters = ui.filters.section ? { section: ui.filters.section } : {};
     }
   }
   drawer.close();
@@ -380,6 +472,7 @@ function saveSettings(form) {
   const gates = data.gates.map((g, i) => ({
     ...g,
     name: v['stage' + i],
+    reviewOrg: v['org' + i],
     plan: v['plan' + i],
     actual: v['actual' + i],
   }));

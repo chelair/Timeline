@@ -1,0 +1,11 @@
+# 本机运行数据、导出文件和离线包
+*.sqlite*
+*.db
+*.db-*
+*.zip
+runtime/
+backups/
+data/
+*.json
+!package.json
+!package-lock.json
